@@ -18,9 +18,6 @@ Notation vertex_graph := (graph [choiceType of ('cV[R]_d)]).
 Record Certificate := {
     polytope : 'hpoly[R]_d;
     points : {fset 'cV[R]_d};
-    full_dim_point : 'cV[R]_d;
-    full_dim_dir : 'M[R]_(d,d);
-    full_dim_inv : 'M[R]_(d,d);
     activeSets : 'cV[R]_d -> {set 'I_(polytope.`c)};
     facets : {set simplex_of (polytope.`c)};
     mapping : simplex_of (polytope.`c) -> 'cV[R]_d;
@@ -63,9 +60,6 @@ Variable (cert : Certificate).
 
 Local Notation polytope := (polytope R d cert).
 Local Notation points := (points R d cert).
-Local Notation full_dim_point := (full_dim_point R d cert).
-Local Notation full_dim_dir := (full_dim_dir R d cert).
-Local Notation full_dim_inv := (full_dim_inv R d cert).
 Local Notation activeSets := (activeSets R d cert).
 Local Notation facets := (facets R d cert).
 Local Notation mapping := (mapping R d cert).
@@ -107,7 +101,8 @@ Definition specialSimplexInSpecialCone :=
 (* Well-formedness condition on the weights *)
 Definition weightsAreStrictlyPositiveVectors :=
   forall f : simplex_of m, mapping f = specialVertex
-  -> f != specialSimplex @: 'I_d -> (0 <=m (weights f)) /\ (weights f <> 0%R).
+  -> f != specialSimplex @: 'I_d
+  -> (0 <=m (weights f)) /\ (weights f <> 0%R).
 
 (* Well-formedness condition on flag indices *)
 Definition flagIndicesAreInActiveSets :=
@@ -126,13 +121,6 @@ Definition geomGraphIsImageOfGraph :=
   -> (w \in successors geom_graph v <-> exists fv fw : simplex_of m, fv \in vertices graph
   /\ fw \in successors graph fv /\ mapping fv = v /\ mapping fw = w).
 
-(* Full dimension hypothesis *)
-Definition full_dim_check :=
-  full_dim_point \in polytope
-  /\ (forall i : 'I_d, (full_dim_point + col i full_dim_dir)%R \in polytope)
-  /\ forall (i j : 'I_d), (i = j /\ '[col i full_dim_dir, col j full_dim_inv] <> 0)%R
-  \/ (i <> j /\ '[col i full_dim_dir, col j full_dim_inv] = 0)%R.
-
 (* Condition T1 *)
 Definition feasibility_check :=
   {subset points <= polytope} /\ forall x : 'cV[R]_d, x \in points ->
@@ -150,15 +138,14 @@ Definition graph_check :=
 
 (* Condition T4 *)
 Definition inversibility_check :=
-  forall (i j : 'I_d), (i = j /\ '[\col_k (polytope.`A (specialSimplex i) k), (col j witnesses)] > 0)%R
+  forall (i j : 'I_d),
+  (i = j /\ '[\col_k (polytope.`A (specialSimplex i) k), (col j witnesses)] > 0)%R
   \/ (i <> j /\ '[\col_k (polytope.`A (specialSimplex i) k), (col j witnesses)] = 0)%R.
 
 (* Condition T5 *)
 Definition separability_check :=
-  forall f : simplex_of m, mapping f = specialVertex
-  -> f != specialSimplex @: 'I_d
-  -> forall i : 'I_m, i \in f ->
-  ('[witnesses *m (weights f) , normalVector polytope i] <= 0)%R.
+  forall f : simplex_of m, mapping f = specialVertex -> f != specialSimplex @: 'I_d
+  -> forall i : 'I_m, i \in f -> ('[witnesses *m (weights f), normalVector polytope i] <= 0)%R.
 
 (* Condition T6 *)
 Definition flag_check :=
@@ -195,6 +182,124 @@ Definition distance_check (D : nat) :=
 
 End HighLevelChecks.
 
+Section TriangularIndependence.
+
+Context (R : realFieldType) (m n : nat).
+
+Local Notation "'[ u , v ]" := (vdot u v).
+
+Lemma triangular_free (u f : 'I_n -> 'cV[R]_m) :
+  (forall i : 'I_n, '[u i, f i]%R != 0%R) -> (forall i j : 'I_n,
+  (j < i)%N -> '[u i, f j]%R = 0%R) -> free [tuple u i | i < n].
+Proof.
+  move=> Hdiag Htriang.
+  apply/freeP=> w Hw.
+  have Hnth (i : 'I_n) :
+      ([seq u j | j <- enum 'I_n]`_i)%R = u i.
+    rewrite (nth_map i 0%R).
+    - by rewrite nth_ord_enum.
+    - by rewrite size_enum_ord.
+  have Hsum (i : 'I_n) :
+      (\sum_(j < n) w j * '[u j, f i])%R = 0%R.
+    have Hdot := congr1 (fun x => '[x, f i]%R) Hw.
+    rewrite vdot0l vdot_sumDl in Hdot.
+    have Hrew :
+        (\sum_(j < n)
+          '[w j *: [seq u k | k <- enum 'I_n]`_j,
+            f i])%R =
+        (\sum_(j < n) w j * '[u j, f i])%R.
+      apply: eq_bigr => j _.
+      by rewrite Hnth vdotZl.
+    by rewrite Hrew in Hdot.
+  have Hzero : forall k : nat, forall i : 'I_n,
+      (i < k)%N -> w i = 0%R.
+    elim=> [|k IH] i Hi.
+    - by rewrite ltn0 in Hi.
+    - case Hik : (i < k)%N.
+      + exact: (IH i Hik).
+      + have Hle : (i <= k)%N := Hi.
+        have Hge : (k <= i)%N.
+          by rewrite leqNgt Hik.
+        have Hie : (i : nat) = k.
+          apply/eqP.
+          by rewrite eqn_leq Hle Hge.
+        have Hrest :
+            (\sum_(j < n | j != i)
+              w j * '[u j, f i])%R = 0%R.
+          apply: big1 => j Hj.
+          case Hji : (j < i)%N.
+          * have Hjk : (j < k)%N.
+              by rewrite -Hie.
+            by rewrite (IH j Hjk) mul0r.
+          * have Hij : (i < j)%N.
+              rewrite ltn_neqAle leqNgt Hji andbT.
+              by rewrite eq_sym.
+            by rewrite (Htriang j i Hij) mulr0.
+        have Heq := Hsum i.
+        rewrite (bigD1 i) //= Hrest addr0 in Heq.
+        move/eqP: Heq.
+        rewrite mulf_eq0 (negbTE (Hdiag i)) orbF.
+        by move/eqP.
+  move=> i.
+  exact: (Hzero n i (ltn_ord i)).
+Qed.
+
+Lemma triangular_free_rev (u f : 'I_n -> 'cV[R]_m) :
+  (forall i : 'I_n, '[u i, f i]%R != 0%R) -> (forall i j : 'I_n,
+  (i < j)%N -> '[u i, f j]%R = 0%R) -> free [tuple u i | i < n].
+Proof.
+  move=> Hdiag Htriang.
+  apply/freeP=> w Hw.
+  have Hnth (i : 'I_n) :
+      ([seq u j | j <- enum 'I_n]`_i)%R = u i.
+    rewrite (nth_map i 0%R).
+    - by rewrite nth_ord_enum.
+    - by rewrite size_enum_ord.
+  have Hsum (i : 'I_n) :
+      (\sum_(j < n) w j * '[u j, f i])%R = 0%R.
+    have Hdot := congr1 (fun x => '[x, f i]%R) Hw.
+    rewrite vdot0l vdot_sumDl in Hdot.
+    have Hrew :
+        (\sum_(j < n)
+          '[w j *: [seq u k | k <- enum 'I_n]`_j,
+            f i])%R =
+        (\sum_(j < n) w j * '[u j, f i])%R.
+      apply: eq_bigr => j _.
+      by rewrite Hnth vdotZl.
+    by rewrite Hrew in Hdot.
+  have Hzero : forall k : nat, forall i : 'I_n,
+      (n <= i + k)%N -> w i = 0%R.
+    elim=> [|k IH] i Hi.
+    - rewrite addn0 in Hi.
+      by move: Hi; rewrite leqNgt ltn_ord.
+    - case Hik : (n <= i + k)%N.
+      + exact: (IH i Hik).
+      + have Hrest :
+            (\sum_(j < n | j != i)
+              w j * '[u j, f i])%R = 0%R.
+          apply: big1 => j Hj.
+          case Hji : (j < i)%N.
+          * by rewrite (Htriang j i Hji) mulr0.
+          * have Hij : (i < j)%N.
+              rewrite ltn_neqAle leqNgt Hji andbT.
+              by rewrite eq_sym.
+            have Hjk : (n <= j + k)%N.
+              apply: (leq_trans Hi).
+              rewrite addnS -addSn.
+              by rewrite leq_add2r.
+            by rewrite (IH j Hjk) mul0r.
+        have Heq := Hsum i.
+        rewrite (bigD1 i) //= Hrest addr0 in Heq.
+        move/eqP: Heq.
+        rewrite mulf_eq0 (negbTE (Hdiag i)) orbF.
+        by move/eqP.
+  move=> i.
+  apply: (Hzero n i).
+  exact: leq_addl.
+Qed.
+
+End TriangularIndependence.
+
 Section CertificateLemmas.
 
 Context (d : nat) (R : realFieldType).
@@ -222,7 +327,6 @@ Local Notation flagVerticesArePoints := (flagVerticesArePoints d R cert).
 Local Notation feasibility_check := (feasibility_check d R cert).
 Local Notation inversibility_check := (inversibility_check d R cert).
 Local Notation graph_check := (graph_check d R cert).
-Local Notation full_dim_check := (full_dim_check d R cert).
 Local Notation flag_check := (flag_check d R cert).
 Local Notation mapping_check := (mapping_check d R cert).
 Local Notation facets := (facets R d cert).
@@ -231,9 +335,6 @@ Local Notation geom_graph := (geom_graph R d cert).
 Local Notation specialSimplex := (specialSimplex R d cert).
 Local Notation witnesses := (witnesses R d cert).
 Local Notation activeSets := (activeSets R d cert).
-Local Notation full_dim_point := (full_dim_point R d cert).
-Local Notation full_dim_dir := (full_dim_dir R d cert).
-Local Notation full_dim_inv := (full_dim_inv R d cert).
 Local Notation mapping := (mapping R d cert).
 Local Notation flag_indices := (flag_indices R d cert).
 Local Notation flag_vertices := (flag_vertices R d cert).
@@ -318,78 +419,6 @@ Proof.
   by rewrite (Hgraph x) in Hxvert.
 Qed.
 
-Lemma full_dim_cert :
-  feasibility_check -> full_dim_check -> \pdim '[polytope] = d.+1.
-Proof.
-  move=> _ [Hpoint [Hdir Hinv]].
-  have HpointP : full_dim_point \in '[polytope].
-    by rewrite mem_mk_poly.
-  pose X := [seq (full_dim_point + col i full_dim_dir)%R | i <- enum 'I_d].
-  have HXP : {in X, forall x : 'cV_d, x \in '[polytope]}.
-    move=> x Hx.
-    rewrite /X in Hx. move/mapP in Hx. move: Hx => [i Hi Hxi].
-    rewrite Hxi. rewrite mem_mk_poly. by exact: Hdir i.
-  pose A := [affine <<[seq (x - full_dim_point)%R | x <- X]>> & full_dim_point].
-  have Hnonemp : [affine0] `<` A. by exact: mk_affine_proper0.
-  have HX : [seq (x - full_dim_point)%R | x <- X] = [seq col i full_dim_dir | i <- enum 'I_d].
-    rewrite/X.
-    rewrite -map_comp.
-    apply: eq_map => i. 
-    by rewrite /comp GRing.addrC GRing.addrA GRing.addNr GRing.add0r.  
-  have Hfree : free [seq col i full_dim_dir | i <- enum 'I_d].
-    apply/freeP=> w Hw i.
-    have Hwi := congr1 (fun u => '[u, col (enum_val i) full_dim_inv]%R) Hw.
-    rewrite vdot0l vdot_sumDl (bigD1 i) //= big1 ?addr0 in Hwi.
-    rewrite (nth_map (enum_val i) 0%R) ?size_enum ?ltn_ord // in Hwi.
-    rewrite vdotZl in Hwi.
-    move/eqP in Hwi. rewrite GRing.mulf_eq0 in Hwi.
-    move/orP: Hwi => [/eqP Ha | /eqP Hb].
-    - by [].
-    - have Hi := (Hinv (enum_val i) (enum_val i)).
-      have Hnz : '[col (enum_val i) full_dim_dir, col (enum_val i) full_dim_inv]%R <> 0%R.
-      case: Hi => [[_ Hnz] | [Hneq _]].
-      + exact: Hnz.
-      + by case: Hneq.
-      rewrite -(enum_val_nth (enum_val i)) in Hb.
-      by move: Hnz; rewrite Hb.
-    rewrite size_enum_ord.
-    change (val i < d).
-    have Hi : val i < #|'I_d| := ltn_ord i.
-    have Hcard : #|'I_d| = d. apply: card_ord.
-    exact: (ltn_ord (cast_ord (card_ord d) i)).
-    move=> j HjDi. have Hij := (Hinv (enum_val j) (enum_val i)).
-    have Hneq : enum_val j <> enum_val i.
-      move=> Heq.
-      have Hijord : j = i := (can_inj enum_valK) j i Heq.
-      move: HjDi.
-      by rewrite Hijord eqxx.
-    have Hzero : '[ col (enum_val j) full_dim_dir, col (enum_val i) full_dim_inv]%R = 0%R.
-      case: Hij => [[Heq _] | [_ Hzero]].
-      + by case: (Hneq Heq).
-      + exact Hzero.
-    rewrite vdotZl. 
-    rewrite (nth_map (enum_val i) 0%R) ?size_enum ?ltn_ord //.
-    rewrite -(enum_val_nth (enum_val i)).
-    rewrite Hzero.
-    by rewrite GRing.mulr0.
-    rewrite size_enum_ord.
-    change (val j < d).
-    have Hj : val j < #|'I_d| := ltn_ord j.
-    have Hcard : #|'I_d| = d. apply: card_ord.
-    exact: (ltn_ord (cast_ord (card_ord d) j)).
-  have Hadim : adim [affine <<[seq (x - full_dim_point)%R | x <- X]>> & full_dim_point] = d.+1.
-    rewrite (adimN0_eq Hnonemp).
-    congr(_.+1).
-    rewrite dir_mk_affine.
-    rewrite HX.
-    move/eqP in Hfree. rewrite Hfree.
-    by rewrite size_map size_enum_ord.
-  apply/eqP; rewrite eqn_leq; apply/andP; split=>//.
-  - apply: adim_leSn.
-  - have Hdimsub :=  dim_sub_affine HpointP HXP.
-    by rewrite Hadim in Hdimsub.
-Qed.
-
 Lemma activeSets_cert :
   feasibility_check -> forall x : 'cV[R]_d, x \in points -> activeSets x = active_constraints x.
 Proof.
@@ -398,49 +427,22 @@ Proof.
 Qed.
 
 Lemma inversibility_cert :
-  inversibility_check -> free [seq (\col_k (polytope.`A (specialSimplex i) k))%R | i <- enum 'I_d].
+  inversibility_check -> free [seq (\col_k (polytope.`A 
+  (specialSimplex i) k))%R | i <- enum 'I_d].
 Proof.
   move=> Hinv.
-  apply/freeP=> w Hw i.
-    have Hwi := congr1 (fun u => '[u, col (enum_val i) witnesses]%R) Hw.
-    rewrite vdot0l vdot_sumDl (bigD1 i) //= big1 ?addr0 in Hwi.
-    rewrite (nth_map (enum_val i) 0%R) ?size_enum ?ltn_ord // in Hwi.
-    rewrite vdotZl in Hwi.
-    move/eqP in Hwi. rewrite GRing.mulf_eq0 in Hwi.
-    move/orP: Hwi => [/eqP Ha | /eqP Hb].
-    - by [].
-    - have Hi := (Hinv (enum_val i) (enum_val i)).
-      have Hnz : '[\col_k (polytope.`A (specialSimplex (enum_val i)) k), col (enum_val i) witnesses]%R <> 0%R.
-      case: Hi => [[_ Hnz] | [Hneq _]].
-      + apply/eqP. rewrite gt_eqF. by []. by [].
-      + by case: Hneq.
-      rewrite -(enum_val_nth (enum_val i)) in Hb.
-      by move: Hnz; rewrite Hb.
-    rewrite size_enum_ord.
-    change (val i < d).
-    have Hi : val i < #|'I_d| := ltn_ord i.
-    have Hcard : #|'I_d| = d. apply: card_ord.
-    exact: (ltn_ord (cast_ord (card_ord d) i)).
-    move=> j HjDi. have Hij := (Hinv (enum_val j) (enum_val i)).
-    have Hneq : enum_val j <> enum_val i.
-      move=> Heq.
-      have Hijord : j = i := (can_inj enum_valK) j i Heq.
-      move: HjDi.
-      by rewrite Hijord eqxx.
-    have Hzero : '[\col_k (polytope.`A (specialSimplex (enum_val j)) k), col (enum_val i) witnesses]%R = 0%R.
-      case: Hij => [[Heq _] | [_ Hzero]].
-      + by case: (Hneq Heq).
-      + exact Hzero.
-    rewrite vdotZl. 
-    rewrite (nth_map (enum_val i) 0%R) ?size_enum ?ltn_ord //.
-    rewrite -(enum_val_nth (enum_val i)).
-    rewrite Hzero.
-    by rewrite GRing.mulr0.
-    rewrite size_enum_ord.
-    change (val j < d).
-    have Hj : val j < #|'I_d| := ltn_ord j.
-    have Hcard : #|'I_d| = d. apply: card_ord.
-    exact: (ltn_ord (cast_ord (card_ord d) j)).
+  pose u (i : 'I_d) := (\col_k (polytope.`A (specialSimplex i) k))%R.
+  pose f (i : 'I_d) := col i witnesses.
+  change (free [tuple u i | i < d]).
+  apply: (@triangular_free R d d u f).
+  - move=> i.
+    case: (Hinv i i) => [[_ Hgt] | [Hneq _]].
+    + exact: lt0r_neq0 Hgt.
+    + by case: Hneq.
+  - move=> i j Hji.
+    case: (Hinv i j) => [[Hij _] | [_ Hzero]].
+    + by move: Hji; rewrite Hij ltnn.
+    + exact: Hzero.
 Qed.
 
 Lemma cone_subset_cert :
@@ -482,6 +484,60 @@ Proof.
   have Hact := (fst (Hflagcheck v Hv k)).
   rewrite (activeSets_cert Hfeas (flag_vertices v k) (Hflagvert v Hv k)) in Hact.
   by move/(notin_active_constraintsP polytope (flag_vertices v k) (flag_indices v k) ((fst Hfeas) (flag_vertices v k) (Hflagvert v Hv k))) in Hact.
+Qed.
+
+Lemma full_dim_cert :
+  feasibility_check -> flagIndicesAreInActiveSets -> flagVerticesArePoints ->
+  flag_check -> forall v : 'cV[R]_d, v \in points -> \pdim '[polytope] = d.+1.
+Proof.
+  move=> Hfeas Hflagact Hflagvert Hflagcheck v Hv.
+  pose w (i : 'I_d) := (flag_vertices v i - v)%R.
+  pose u (i : 'I_d) := normalVector (flag_indices v i).
+  have Hfree : free [tuple w i | i < d].
+    apply: (@triangular_free R d d w u).
+    - move=> i.
+      rewrite vdotC /w vdotBr /u.
+      rewrite (flag_indices_are_active Hfeas Hflagact v Hv i).
+      have Hgt :=
+        flag_vertices_diag_are_not_active
+          Hflagvert Hfeas Hflagcheck v Hv i.
+      apply/eqP=> Heq.
+      move: Hgt.
+      by rewrite -subr_gt0 Heq ltxx.
+    - move=> i j Hji.
+      rewrite vdotC /w vdotBr /u.
+      rewrite (flag_indices_are_active Hfeas Hflagact v Hv j).
+      by rewrite (flag_vertices_lt_are_active
+        Hflagvert Hfeas Hflagcheck v Hv i j Hji) subrr.
+  have HvP : v \in '[polytope].
+    rewrite mem_mk_poly.
+    exact: (fst Hfeas) v Hv.
+  pose X := [seq flag_vertices v i | i <- enum 'I_d].
+  have HXP : {in X, forall x : 'cV_d, x \in '[polytope]}.
+    move=> x Hx.
+    rewrite /X in Hx.
+    move/mapP: Hx => [i Hi ->].
+    rewrite mem_mk_poly.
+    exact: (fst Hfeas) _ (Hflagvert v Hv i).
+  pose A := [affine <<[seq (x - v)%R | x <- X]>> & v].
+  have Hnonemp : [affine0] `<` A.
+    exact: mk_affine_proper0.
+  have HX :
+      [seq (x - v)%R | x <- X] =
+      [seq w i | i <- enum 'I_d].
+    rewrite /X -map_comp.
+    by apply: eq_map => i.
+  have Hadim : adim A = d.+1.
+    rewrite (adimN0_eq Hnonemp).
+    congr (_ .+1).
+    rewrite /A dir_mk_affine HX.
+    move/eqP in Hfree.
+    rewrite Hfree.
+    by rewrite size_tuple.
+  apply/eqP; rewrite eqn_leq; apply/andP; split.
+  - exact: adim_leSn.
+  - have Hdimsub := dim_sub_affine HvP HXP.
+    by rewrite -/A Hadim in Hdimsub.
 Qed.
 
 (* Conditions D1-D3 make the distances exact: the eccentricity of the source
