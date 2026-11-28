@@ -25,7 +25,7 @@ Record Certificate := {
     specialVertex : 'cV[R]_d;
     specialSimplex : 'I_d -> 'I_(polytope.`c);
     witnesses : 'M[R]_(d,d);
-    weights : simplex_of (polytope.`c) -> 'cV[R]_d;
+    separation_indices : simplex_of (polytope.`c) -> 'I_d;
     flag_indices : 'cV[R]_d -> 'I_d -> 'I_(polytope.`c);
     flag_vertices : 'cV[R]_d -> 'I_d -> 'cV[R]_d;
     geom_graph : vertex_graph
@@ -67,7 +67,7 @@ Local Notation graph := (graph R d cert).
 Local Notation specialVertex := (specialVertex R d cert).
 Local Notation specialSimplex := (specialSimplex R d cert).
 Local Notation witnesses := (witnesses R d cert).
-Local Notation weights := (weights R d cert).
+Local Notation separation_indices := (separation_indices R d cert).
 Local Notation flag_indices := (flag_indices R d cert).
 Local Notation flag_vertices := (flag_vertices R d cert).
 Local Notation geom_graph := (geom_graph R d cert).
@@ -97,12 +97,6 @@ Definition graphIsUndirected :=
 Definition specialSimplexInSpecialCone :=
   specialSimplex @: 'I_d \in facets /\
   mapping (specialSimplex @: 'I_d) = specialVertex.
-
-(* Well-formedness condition on the weights *)
-Definition weightsAreStrictlyPositiveVectors :=
-  forall f : simplex_of m, mapping f = specialVertex
-  -> f != specialSimplex @: 'I_d
-  -> (0 <=m (weights f)) /\ (weights f <> 0%R).
 
 (* Well-formedness condition on flag indices *)
 Definition flagIndicesAreInActiveSets :=
@@ -138,14 +132,13 @@ Definition graph_check :=
 
 (* Condition T4 *)
 Definition inversibility_check :=
-  forall (i j : 'I_d),
-  (i = j /\ '[\col_k (polytope.`A (specialSimplex i) k), (col j witnesses)] > 0)%R
-  \/ (i <> j /\ '[\col_k (polytope.`A (specialSimplex i) k), (col j witnesses)] = 0)%R.
+  forall i : 'I_d, ('[\col_k (polytope.`A (specialSimplex i) k), col i witnesses] > 0)%R
+  /\ forall j : 'I_d, (j < i)%N -> ('[\col_k (polytope.`A (specialSimplex i) k), col j witnesses] = 0)%R.
 
 (* Condition T5 *)
 Definition separability_check :=
   forall f : simplex_of m, mapping f = specialVertex -> f != specialSimplex @: 'I_d
-  -> forall i : 'I_m, i \in f -> ('[witnesses *m (weights f), normalVector polytope i] <= 0)%R.
+  -> forall i : 'I_m, i \in f -> ('[col (separation_indices f) witnesses, normalVector polytope i] <= 0)%R.
 
 (* Condition T6 *)
 Definition flag_check :=
@@ -427,22 +420,18 @@ Proof.
 Qed.
 
 Lemma inversibility_cert :
-  inversibility_check -> free [seq (\col_k (polytope.`A 
-  (specialSimplex i) k))%R | i <- enum 'I_d].
+  inversibility_check -> free [seq (\col_k (polytope.`A (specialSimplex i) k))%R | i <- enum 'I_d].
 Proof.
   move=> Hinv.
-  pose u (i : 'I_d) := (\col_k (polytope.`A (specialSimplex i) k))%R.
+  pose u (i : 'I_d) :=
+    (\col_k (polytope.`A (specialSimplex i) k))%R.
   pose f (i : 'I_d) := col i witnesses.
   change (free [tuple u i | i < d]).
   apply: (@triangular_free R d d u f).
   - move=> i.
-    case: (Hinv i i) => [[_ Hgt] | [Hneq _]].
-    + exact: lt0r_neq0 Hgt.
-    + by case: Hneq.
+    exact: lt0r_neq0 (fst (Hinv i)).
   - move=> i j Hji.
-    case: (Hinv i j) => [[Hij _] | [_ Hzero]].
-    + by move: Hji; rewrite Hij ltnn.
-    + exact: Hzero.
+    exact: (snd (Hinv i) j Hji).
 Qed.
 
 Lemma cone_subset_cert :

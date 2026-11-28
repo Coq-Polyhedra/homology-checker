@@ -656,12 +656,11 @@ Local Notation activeSets := (activeSets R d).
 Local Notation specialSimplex := (specialSimplex R d).
 Local Notation specialVertex := (specialVertex R d).
 Local Notation witnesses := (witnesses R d).
-Local Notation weights := (weights R d).
+Local Notation separation_indices := (separation_indices R d).
 Local Notation normalVector := (normalVector d R).
 Local Notation existsSpecialPoint := (existsSpecialPoint m d R).
 Local Notation mappingHasImageInPoints := (mappingHasImageInPoints d R).
 Local Notation specialSimplexInSpecialCone := (specialSimplexInSpecialCone d R).
-Local Notation weightsAreStrictlyPositiveVectors := (weightsAreStrictlyPositiveVectors d R).
 Local Notation mapping_check := (mapping_check d R).
 Local Notation inversibility_check := (inversibility_check d R).
 Local Notation feasibility_check := (feasibility_check d R).
@@ -683,105 +682,281 @@ Hypothesis Hfacets : facetsAreDSimplices cert.
 Hypothesis Hfeas : feasibility_check cert.
 Hypothesis Hmappoint : mappingHasImageInPoints cert.
 Hypothesis HspecSimp : specialSimplexInSpecialCone cert.
-Hypothesis Hweights : weightsAreStrictlyPositiveVectors cert.
 Hypothesis Hmapcheck : mapping_check cert.
 Hypothesis Hinvert : inversibility_check cert.
 Hypothesis Hsep : separability_check cert.
 
-Definition zstar : 'cV[R]_d :=
-  \sum_(i < d) (\col_k (polytope.`A (specialSimplex cert i) k))%R.
+Definition zstar (eps : R) : 'cV[R]_d :=
+  \sum_(i < d) (eps ^+ (d.-1 - i) *: (\col_k (polytope.`A (specialSimplex cert i) k)))%R.
 
-Lemma specVert_is_maximizer :
-  (specialVertex cert) \in argmin '[polytope] zstar.
+Lemma exists_positive_eps :
+  exists eps : R, (0 < eps < 1)%R /\
+  forall j : 'I_d, ('[zstar eps, col j (witnesses cert)] > 0)%R.
 Proof.
-  rewrite in_argmin.
+  pose M (i j : 'I_d) := ('[\col_k (polytope.`A (specialSimplex cert i) k), col j (witnesses cert)])%R.
+  have Hdiag (j : 'I_d) : (0 < M j j)%R.
+    exact: (fst (Hinvert j)).
+  have Htriang (i j : 'I_d) : (j < i)%N -> M i j = 0%R.
+    exact: (snd (Hinvert i) j).
+  pose B := (\sum_(j < d) \sum_(i < d) `|M i j| / M j j)%R.
+  have Hratio (i j : 'I_d) : (0 <= `|M i j| / M j j)%R.
+    apply: divr_ge0.
+    - exact: normr_ge0.
+    - exact: ltW (Hdiag j).
+  have HB : (0 <= B)%R.
+    apply: sumr_ge0 => j _.
+    by apply: sumr_ge0 => i _.
+  pose eps := ((2 + B)^-1)%R.
+  have HB2 : (1 < 2 + B)%R.
+    have H : (2 <= 2 + B)%R.
+      rewrite -[leLHS]addr0.
+      by rewrite ler_add2l.
+    apply: (lt_le_trans _ H).
+    by rewrite ltr1n.
+  have HBpos : (0 < 2 + B)%R.
+    exact: (lt_trans ltr01 HB2).
+  have Heps0 : (0 < eps)%R.
+    by rewrite /eps invr_gt0.
+  have Heps1 : (eps < 1)%R.
+    by rewrite /eps invf_lt1.
+  have HepsB : (eps * B < 1)%R.
+    have HBunit : (2 + B)%R \is a GRing.unit.
+      by rewrite unitfE; apply: lt0r_neq0.
+    have Heq : (eps * (2 + B) = 1)%R.
+      by rewrite /eps mulVr.
+    rewrite -Heq (ltr_pmul2l Heps0).
+    rewrite addrC -[ltLHS]addr0.
+    by rewrite ltr_add2l ltr0n.
+  have Hpow (k : nat) :
+      (eps ^+ k <= 1)%R.
+    elim: k => [|k IH].
+    - by rewrite expr0.
+    - rewrite exprS.
+      apply: le_trans (_ : (eps * 1 <= 1)%R).
+      + by rewrite (ler_pmul2l Heps0).
+      + by rewrite mulr1; apply: ltW.
+  have Hpow_eps (k : nat) : (0 < k)%N -> (eps ^+ k <= eps)%R.
+    case: k => [//|k _].
+    rewrite exprS -[leRHS]mulr1.
+    by rewrite ler_pmul2l.
+  exists eps; split.
+  - by rewrite Heps0 Heps1.
+  move=> j.
+  have Hbound : (\sum_(i < d | (i < j)%N) `|M i j| / M j j <= B)%R.
+    have Hcol : (\sum_(i < d | (i < j)%N) `|M i j| / M j j <= \sum_(i < d) `|M i j| / M j j)%R.
+      rewrite big_mkcond.
+      apply: ler_sum => i _.
+      case: ifP => Hi.
+      - exact: lexx.
+      - exact: Hratio i j.
+    apply: (le_trans Hcol).
+    rewrite /B [leRHS](bigD1 j) //=.
+    have Hnonneg : (0 <= \sum_(k < d | k != j) \sum_(i < d) `|M i k| / M k k)%R.
+      apply: sumr_ge0 => k _.
+      by apply: sumr_ge0 => i _.
+    have Hle := ler_add (lexx (\sum_(i < d)`|M i j| / M j j)%R) Hnonneg.
+    rewrite addr0 in Hle.
+    exact: Hle.
+    have Hfactor : '[zstar eps, col j (witnesses cert)]%R = (eps ^+ (d.-1 - j) *
+     (M j j + \sum_(i < d | (i < j)%N) eps ^+ (j - i) * M i j))%R.
+      rewrite /zstar vdot_sumDl.
+      under eq_bigr do rewrite vdotZl.
+      rewrite -/M.
+      rewrite [LHS](bigD1 j) //=.
+      rewrite mulrDr big_distrr.
+      congr (_ + _)%R.
+    rewrite (bigID (fun i : 'I_d => (i < j)%N)) /=.
+    have Hzero : (\sum_(i < d | (i != j) && ~~ (i < j)%N) eps ^+ (d.-1 - i) * M i j)%R = 0%R.
+      apply: big1 => i /andP[Hij Hlt].
+      have Hji : (j < i)%N.
+        rewrite ltn_neqAle eq_sym Hij leqNgt.
+        exact: Hlt.
+      by rewrite (Htriang i j Hji) mulr0.
+    rewrite Hzero addr0.
+    have Hpred (i : 'I_d) : ((i != j) && (i < j)%N) = (i < j)%N.
+      case Hij : (i < j)%N.
+      - have Hneq : i != j.
+          apply/eqP => Heq.
+          by move: Hij; rewrite Heq ltnn.
+        by rewrite Hneq.
+      - by rewrite andbF.
+    rewrite (eq_bigl _ _ Hpred).
+    rewrite [RHS]big_distrr.
+    apply: eq_big.
+    - by move=> i.
+    - move=> i Hij.
+    change (eps ^+ (d.-1 - i) * M i j =
+    eps ^+ (d.-1 - j) *
+      (eps ^+ (j - i) * M i j))%R.
+  rewrite mulrA -exprD.
+  have Hj : (j <= d.-1)%N.
+    have Hd : (0 < d)%N :=
+      leq_ltn_trans (leq0n j) (ltn_ord j).
+    by rewrite -ltnS (prednK Hd); apply: ltn_ord.
+  have Hexp : (d.-1 - j + (j - i) = d.-1 - i)%N.
+    rewrite addnBA; last exact: ltnW Hij.
+    by rewrite subnK.
+  by rewrite Hexp.
+  have Htail : (- (eps * M j j * \sum_(i < d | (i < j)%N) (`|M i j| / M j j))
+  <= \sum_(i < d | (i < j)%N) eps ^+ (j - i) * M i j)%R.
+  rewrite big_distrr -sumrN.
+  apply: ler_sum => k Hkj.
+  have HM : (M j j * (`|M k j| / M j j) = `|M k j|)%R.
+    have Hunit : M j j \is a GRing.unit.
+      by rewrite unitfE; apply: lt0r_neq0.
+    rewrite (mulrC (M j j)) -mulrA.
+    by rewrite (mulVr Hunit) mulr1.
+  change (- ((eps * M j j) * (`|M k j| / M j j))
+  <= eps ^+ (j - k) * M k j)%R.
+  rewrite -mulrA HM.
+  have Hpowkj : (eps ^+ (j - k) <= eps)%R.
+    apply: Hpow_eps.
+    by rewrite subn_gt0.
+  have Hpow0 : (0 <= eps ^+ (j - k))%R.
+    apply: exprn_ge0.
+    exact: ltW Heps0.
+  apply: (le_trans (y := (- (eps ^+ (j - k) * `|M k j|))%R)).
+  - rewrite ler_opp2.
+    apply: ler_wpmul2r.
+    + exact: normr_ge0.
+    + exact: Hpowkj.
+  - rewrite -mulrN.
+    apply: ler_wpmul2l => //.
+    rewrite -[leRHS]opprK ler_opp2.
+    by rewrite -normrN; apply: ler_norm.
+  have HtailB : (- (eps * M j j * B) <= \sum_(i < d | (i < j)%N) eps ^+ (j - i) * M i j)%R.
+    apply: (le_trans _ Htail).
+    rewrite ler_opp2.
+    apply: ler_wpmul2l => //.
+    apply: mulr_ge0.
+    - exact: ltW Heps0.
+    - exact: ltW (Hdiag j).
+  have Hpos : (0 < M j j + \sum_(i < d | (i < j)%N) eps ^+ (j - i) * M i j)%R.
+    apply: (lt_le_trans (y := (M j j - eps * M j j * B)%R)).
+    - rewrite subr_gt0.
+      rewrite [(eps * M j j)%R]mulrC -mulrA.
+      rewrite -[ltRHS]mulr1.
+      by rewrite ltr_pmul2l.
+    - exact: ler_add (lexx _) HtailB.
+  rewrite Hfactor.
+  apply: mulr_gt0 => //.
+  by apply: exprn_gt0.
+Qed.
+
+Lemma specVert_is_maximizer (eps : R) :
+  (0 < eps)%R -> (specialVertex cert) \in argmin '[polytope] (zstar eps).
+Proof.
+  move=> Heps. rewrite in_argmin.
   have HspecVertInV : specialVertex cert \in points.
     rewrite -(snd HspecSimp). by apply/Hmappoint; apply (fst HspecSimp).
-  apply/andP. split=>//.
-  rewrite -(snd HspecSimp).
+  apply/andP. split=>//. rewrite -(snd HspecSimp).
   have HspecSimpInV : mapping cert ((specialSimplex cert) @: 'I_d) \in points.
     by rewrite (snd HspecSimp).
-  rewrite mem_mk_poly. by apply: (fst Hfeas) (mapping cert ((specialSimplex cert) @: 'I_d)) HspecSimpInV.
-  apply/poly_subset_hsP. move=> x Hx.
-  simpl. rewrite vdot_sumDl. rewrite vdot_sumDl.
-  apply: ler_sum=> i _.
+  rewrite mem_mk_poly.
+  by apply: (fst Hfeas) (mapping cert ((specialSimplex cert) @: 'I_d)) HspecSimpInV.
+  apply/poly_subset_hsP. move=> x Hx. simpl. rewrite !vdot_sumDl. apply: ler_sum => i _.
+  rewrite !vdotZl. apply: ler_wpmul2l.
+  - apply: exprn_ge0. exact: ltW Heps.
   have Hact : ((specialSimplex cert) @: 'I_d) \subset activeSets cert (specialVertex cert).
     rewrite -(snd HspecSimp). apply/Hmapcheck. by apply: (fst HspecSimp).
   have HactSpecVert := (snd Hfeas) (specialVertex cert) HspecVertInV.
-  rewrite HactSpecVert in Hact. move/subsetP in Hact.
+  rewrite HactSpecVert in Hact.
+  move/subsetP in Hact.
   have HspecSimpli : specialSimplex cert i \in [set specialSimplex cert x | x : 'I_d].
     by apply/imsetP; exists i.
   have Hacti := Hact (specialSimplex cert i) HspecSimpli.
   rewrite inE in Hacti. move/eqP in Hacti.
   have Hrew : normalVector polytope (specialSimplex cert i) = (\col_k polytope.`A (specialSimplex cert i) k)%R.
-    rewrite/normalVector. by apply/matrixP => k j; rewrite !mxE.
-  rewrite -Hrew Hacti. rewrite mem_mk_poly in_hpolyE in Hx.
-  move/forallP in Hx. have Hxi := Hx (specialSimplex cert i).
-  rewrite/normalVector. by rewrite -row_vdot in Hxi.
+    rewrite /normalVector. by apply/matrixP => k j; rewrite !mxE.
+  rewrite -Hrew Hacti. rewrite mem_mk_poly in_hpolyE in Hx. move/forallP in Hx.
+  have Hxi := Hx (specialSimplex cert i).
+  rewrite /normalVector. by rewrite -row_vdot in Hxi.
 Qed.
 
-Lemma maximizer_is_unique :
-  forall x, x \in argmin '[polytope] zstar -> x = (specialVertex cert).
+Lemma maximizer_is_unique (eps : R) :
+  (0 < eps)%R -> forall x, x \in argmin '[polytope] (zstar eps) -> x = specialVertex cert.
 Proof.
-  move=> x Hx.
+  move=> Heps x Hx.
   have HspecVertInV : specialVertex cert \in points.
     rewrite -(snd HspecSimp). by apply/Hmappoint; apply (fst HspecSimp).
   have HsVInS := (fst Hfeas) (specialVertex cert) HspecVertInV.
-  rewrite -mem_mk_poly in HsVInS.
-  rewrite in_argmin in Hx. move/andP : Hx => [HxP /poly_subset_hsP Hhs].
-  have Heq : ('[ zstar, x] = '[ zstar, specialVertex cert])%R.
-  apply/eqP. rewrite eq_le. apply/andP; split=>//.
-  - by have HhsSv := Hhs (specialVertex cert) HsVInS; simpl in HhsSv.
-  - have HsV := specVert_is_maximizer.
-    rewrite in_argmin in HsV. move/andP : HsV => [_ /poly_subset_hsP HhssV].
-    by have Hhsx := HhssV x HxP; simpl in Hhsx.
+  rewrite -mem_mk_poly in HsVInS. rewrite in_argmin in Hx.
+  move/andP : Hx => [HxP /poly_subset_hsP Hhs].
+  have Heq : ('[zstar eps, x] = '[zstar eps, specialVertex cert])%R.
+    apply/eqP. rewrite eq_le. apply/andP; split=>//.
+    - by have HhsSv := Hhs (specialVertex cert) HsVInS; simpl in HhsSv.
+    - have HsV := specVert_is_maximizer eps Heps.
+      rewrite in_argmin in HsV. move/andP : HsV => [_ /poly_subset_hsP HhssV].
+      by have Hhsx := HhssV x HxP; simpl in Hhsx.
   move/eqP in Heq. rewrite -subr_eq0 in Heq. move/eqP in Heq. rewrite -vdotBr in Heq.
-  rewrite vdot_sumDl in Heq.
-  have Hpos : forall i, (0 <= '[ \col_k polytope.`A (specialSimplex cert i) k, x - specialVertex cert])%R.
-    move=>i. rewrite vdotBr subr_ge0.
+  rewrite /zstar vdot_sumDl in Heq.
+  have Hpos : forall i : 'I_d, (0 <= '[\col_k polytope.`A (specialSimplex cert i) k, x - specialVertex cert])%R.
+    move=> i. rewrite vdotBr subr_ge0.
     have Hact : ((specialSimplex cert) @: 'I_d) \subset activeSets cert (specialVertex cert).
-    rewrite -(snd HspecSimp). apply/Hmapcheck. by apply: (fst HspecSimp).
+      rewrite -(snd HspecSimp). apply/Hmapcheck. by apply: (fst HspecSimp).
     have HactSpecVert := (snd Hfeas) (specialVertex cert) HspecVertInV.
     rewrite HactSpecVert in Hact. move/subsetP in Hact.
     have HspecSimpli : specialSimplex cert i \in [set specialSimplex cert x | x : 'I_d].
       by apply/imsetP; exists i.
     have Hacti := Hact (specialSimplex cert i) HspecSimpli.
     rewrite inE in Hacti. move/eqP in Hacti.
-    have Hrew : normalVector polytope (specialSimplex cert i) = (\col_k polytope.`A (specialSimplex cert i) k)%R.
-    rewrite/normalVector. by apply/matrixP => k j; rewrite !mxE.
-    rewrite -Hrew Hacti. rewrite mem_mk_poly in_hpolyE in HxP.
-    move/forallP in HxP. have Hxi := HxP (specialSimplex cert i).
-    rewrite/normalVector. by rewrite -row_vdot in Hxi.
-  have HeqT : forall i : 'I_d, '[ \col_k polytope.`A (specialSimplex cert i) k, x - specialVertex cert]%R = 0%R.
+    have Hrew : normalVector polytope (specialSimplex cert i) =
+    (\col_k polytope.`A (specialSimplex cert i) k)%R.
+      rewrite /normalVector. by apply/matrixP => k j; rewrite !mxE.
+    rewrite -Hrew Hacti. rewrite mem_mk_poly in_hpolyE in HxP. move/forallP in HxP.
+    have Hxi := HxP (specialSimplex cert i).
+    rewrite /normalVector. by rewrite -row_vdot in Hxi.
+  have HeqT : forall i : 'I_d, '[\col_k polytope.`A (specialSimplex cert i) k,
+  x - specialVertex cert]%R = 0%R.
     move=> i.
-     have HeqTB := (@psumr_eq0P R [finType of 'I_d] predT (fun i =>
-    ('[\col_k polytope.`A (specialSimplex cert i) k, x - specialVertex cert])%R)).
-    apply: HeqTB. move=> j _. by apply: Hpos j.
-    by change ((\sum_i '[\col_k polytope.`A (specialSimplex cert i) k, x - specialVertex cert])%R = 0%R).
-    by [].
-  have Horth : (x - specialVertex cert)%R \in (<<[seq (\col_k (polytope.`A (specialSimplex cert i) k))%R | i <- enum 'I_d]>>^OC)%VS.
-    apply/orthv_spanP. move=>y /mapP [i HiId Hyi].
-    rewrite Hyi. by apply: HeqT i.
-  have Hdimfree : \dim <<[seq (\col_k polytope.`A (specialSimplex cert i) k)%R | i <- enum 'I_d]>> = d.
-    have Hfree := inversibility_cert Hinvert.
-    move/eqP in Hfree. by rewrite size_map size_enum_ord in Hfree.
-  have Hdim : \dim (<<[seq (\col_k (polytope.`A (specialSimplex cert i) k))%R | i <- enum 'I_d]>>^OC)%VS = 0.
-    rewrite dim_orthv. rewrite Hdimfree. apply: subnn. 
+    have Hweighted : (eps ^+ (d.-1 - i) * '[\col_k polytope.`A (specialSimplex cert i) k,
+    x - specialVertex cert] = 0)%R.
+      have HeqTB := (@psumr_eq0P R [finType of 'I_d] predT (fun j => (eps ^+ (d.-1 - j) *
+      '[\col_k polytope.`A (specialSimplex cert j) k, x - specialVertex cert])%R)).
+      apply: HeqTB.
+      - move=> j _. apply: mulr_ge0.
+        + apply: exprn_ge0. exact: ltW Heps.
+        + exact: Hpos j.
+      - have Hrew : (\sum_(j < d) '[eps ^+ (d.-1 - j) *: (\col_k polytope.`A (specialSimplex cert j) k),
+        x - specialVertex cert])%R = (\sum_(j < d) eps ^+ (d.-1 - j) * '[\col_k polytope.`A (specialSimplex cert j) k,
+        x - specialVertex cert])%R.
+          apply: eq_bigr => k _. by rewrite vdotZl.
+        by rewrite -Hrew.
+      - by [].
+    have Hpow : (0 < eps ^+ (d.-1 - i))%R.
+      by apply: exprn_gt0.
+    move/eqP: Hweighted. rewrite mulf_eq0 (negbTE (lt0r_neq0 Hpow)) /=.
+    by move/eqP.
+  have Horth : (x - specialVertex cert)%R \in (<<[seq (\col_k (polytope.`A (specialSimplex cert i) k))%R
+  | i <- enum 'I_d]>>^OC)%VS.
+    apply/orthv_spanP. move=> y /mapP [i HiId Hyi]. rewrite Hyi. by apply: HeqT i.
+  have Hdimfree : \dim <<[seq (\col_k (polytope.`A (specialSimplex cert i) k))%R
+  | i <- enum 'I_d]>> = d.
+    have Hfree := inversibility_cert Hinvert. move/eqP in Hfree.
+    by rewrite size_map size_enum_ord in Hfree.
+  have Hdim : \dim (<<[seq (\col_k (polytope.`A (specialSimplex cert i) k))%R
+  | i <- enum 'I_d]>>^OC)%VS = 0.
+    rewrite dim_orthv. rewrite Hdimfree. apply: subnn.
   move/eqP in Hdim. rewrite dimv_eq0 in Hdim. move/eqP in Hdim.
-  rewrite Hdim in Horth. rewrite memv0 in Horth.
-  rewrite subr_eq0 in Horth. by move/eqP in Horth.
+  rewrite Hdim in Horth. rewrite memv0 in Horth. rewrite subr_eq0 in Horth.
+  by move/eqP in Horth.
 Qed.
 
-Lemma zstar_in_specialCone :
-  zstar \in coneOf (specialSimplex cert @: 'I_d).
+Lemma zstar_in_specialCone (eps : R) :
+  (0 < eps)%R -> zstar eps \in coneOf (specialSimplex cert @: 'I_d).
 Proof.
+  move=> Heps.
   apply/in_coneOfP.
-  pose w0 : {fsfun 'cV[R]_d ~> R} := [fsfun x in normalsOf [set specialSimplex cert i | i : 'I_d] => 1%R].
+  pose nvec := fun i : 'I_d => (\col_k polytope.`A (specialSimplex cert i) k)%R.
+  pose w0 : {fsfun 'cV[R]_d ~> R} := [fsfun x in normalsOf [set specialSimplex cert i | i : 'I_d]
+  => (\sum_(i < d | nvec i == x) eps ^+ (d.-1 - i))%R].
   have Hw0 : conic w0.
     apply/conicwP => y.
     rewrite fsfunE.
     case: ifP => _.
-    - exact: ler01.
+    - apply: sumr_ge0 => i _.
+      apply: exprn_ge0.
+      exact: ltW Heps.
     - by [].
   pose w : {conic 'cV[R]_d ~> R} := @mkConicFun _ _ w0 Hw0.
   exists w.
@@ -800,7 +975,6 @@ Proof.
   - apply/imsetP. exists i. by []. by [].
   - rewrite/normalVector. by apply/matrixP => k j; rewrite !mxE.
   have Huniq := free_uniq (inversibility_cert Hinvert).
-  pose nvec := fun i : 'I_d => (\col_k polytope.`A (specialSimplex cert i) k)%R.
   have Hnvec_inj : injective nvec.
     move=> i j Hij.
     have Hsize : size [seq (\col_k polytope.`A (specialSimplex cert i) k)%R | i <- enum 'I_d] = d.
@@ -841,104 +1015,70 @@ Proof.
   have Hphi_bij_on : {on [pred i | predT i], bijective phi}.
     exact: onW_bij _ Hphi_bij.
   rewrite (reindex phi Hphi_bij_on). simpl.
-  apply:eq_bigr=> i _.
-  rewrite fsfunE. rewrite (Hnormal i). 
-  by rewrite scale1r.
+  rewrite /zstar. apply: eq_bigr => i _. rewrite fsfunE (Hnormal i).
+  have Hpred (k : 'I_d) : (nvec k == nvec i) = (k == i).
+    apply/eqP/eqP.
+    - exact: Hnvec_inj.
+    - by move=> ->.
+  have Hweight : (\sum_(k < d | nvec k == nvec i) eps ^+ (d.-1 - k))%R = (eps ^+ (d.-1 - i))%R.
+    rewrite (eq_bigl _ _ Hpred). by rewrite big_pred1_eq.
+  by rewrite Hweight.
 Qed.  
 
-Lemma zstar_notin_other_cones :
-  forall f, f \in facets cert -> f != (specialSimplex cert @: 'I_d) -> zstar \notin coneOf f.
+Lemma zstar_notin_other_cones (eps : R) :
+  (0 < eps)%R -> (forall j : 'I_d, ('[zstar eps, col j (witnesses cert)] > 0)%R) ->
+  forall f, f \in facets cert -> f != (specialSimplex cert @: 'I_d) -> zstar eps \notin coneOf f.
 Proof.
-  move=> f Hffac Hfspec.
+  move=> Heps Hepspos f Hffac Hfspec.
   case: (mapping cert f =P specialVertex cert).
   - move=> Hfmap.
-    pose qf := (witnesses cert *m (weights cert f))%R.
-    have Hcone : forall y, y \in coneOf f -> ('[y,qf] <= 0)%R.
-      move=>y /in_coneOfP [w [Hfsw Hcomb]].
-      rewrite (combinewE Hfsw) in Hcomb. rewrite Hcomb.
-      rewrite vdot_sumDl. 
+    pose qf := col (separation_indices cert f) (witnesses cert).
+    have Hcone : forall y, y \in coneOf f -> ('[y, qf] <= 0)%R.
+      move=> y /in_coneOfP [w [Hfsw Hcomb]].
+      rewrite (combinewE Hfsw) in Hcomb. rewrite Hcomb. rewrite vdot_sumDl.
       have Hle : ((\sum_(i : normalsOf f) '[w (fsval i) *: fsval i, qf])%R <=
-      (\sum_(i : normalsOf f) (0%R : R))%R)%R.
-      apply: ler_sum => x _.
-      rewrite vdotZl. apply: mulr_ge0_le0.
-      apply:ge0_fconic.
-      rewrite vdotC. have Hfsvalx := fsvalP x.
-      move/in_normalsOfP: Hfsvalx => [i [Hif Hfv]].
-      rewrite Hfv. by apply: Hsep.
-      rewrite [(\sum_(i : normalsOf f) (0%R : R))%R]big1 in Hle.
-      exact Hle. by move=> _ _.
-    have Hzstar : ('[zstar, qf] > 0)%R.
-      rewrite vdot_sumDl. 
-      have Hmul : (witnesses cert *m (weights cert f))%R = (\sum_(i < d) ((weights cert f i ord0) *: col i (witnesses cert)))%R.
-        apply/matrixP => i j. rewrite !mxE. rewrite summxE. apply eq_bigr => k _.
-        rewrite !mxE. rewrite mulrC. have Hj : j = ord0. by apply/ord1.
-        by rewrite Hj.
-      have Hscal i : ('[ \col_k polytope.`A (specialSimplex cert i) k, qf] = weights cert f i ord0 * '[\col_k polytope.`A (specialSimplex cert i) k, col i (witnesses cert)])%R.
-        rewrite/qf Hmul. rewrite vdot_sumDr. rewrite -vdotZr. rewrite (bigD1 i) //=.
-        have Hnull : (\sum_(i0 < d | i0 != i) '[ \col_k polytope.`A (specialSimplex cert i) k, weights cert f i0 ord0 *:
-        col i0 (witnesses cert)] = 0)%R.
-        apply: big1 => j Hj. have Hsepji := (Hinvert i j).
-        case Hsepji.
-        + move=> [Habs _]. move/eqP in Habs. rewrite eq_sym in Habs. move/eqP in Habs. by move/eqP: Hj.
-        + move=> [_ Hsc]. rewrite vdotZr. rewrite Hsc. by rewrite mulr0.
-        rewrite Hnull. by rewrite GRing.addr0.
-      have [/forallP Hwpos Hwnul] := Hweights f Hfmap Hfspec.
-      have Hcoord : [exists i : 'I_d, weights cert f i ord0 != 0%R].
-        rewrite -(negbK ([exists i : 'I_d, weights cert f i ord0 != 0%R])).
-        rewrite negb_exists. 
-        apply (@contra ([forall x, ~~ (weights cert f x ord0 != 0%R)]) (weights cert f == 0%R)).
-        move/forallP => Hforall. apply/eqP. apply/matrixP => i j.
-        have Hj : j = ord0. by apply/ord1. rewrite Hj.
-        have Hi := Hforall i. rewrite negbK in Hi. rewrite mxE. by apply/eqP.
-        by move/eqP in Hwnul.
-      move/existsP: Hcoord => [i Hi].
-      rewrite (bigD1 i). simpl.
-      rewrite (Hscal i). 
-      have Hpos : (\sum_(i0 < d | i0 != i) '[ \col_k polytope.`A (specialSimplex cert i0) k, qf] >= 0)%R.
-        apply: sumr_ge0. move=> j Hij.
-        rewrite (Hscal j). apply: mulr_ge0. have Hwposj := Hwpos j. by rewrite mxE in Hwposj.
-        case: (Hinvert j j). 
-        + move=> [_ Hsc].  by exact: ltW Hsc.
-        + by move=> [Habs _].
-      have Hspos : (weights cert f i ord0 * '[ \col_k polytope.`A (specialSimplex cert i) k, col i (witnesses cert)] > 0)%R.
-      + apply:mulr_gt0. have Hwposi := Hwpos i. rewrite mxE in Hwposi.
-        rewrite lt_neqAle. apply/andP. split=>//. by rewrite eq_sym.
-      + case: (Hinvert i i).
-        * by move=> [_ Hsc].
-        + by move=> [Habs _].
-      have Hres := (@ltr_le_add R 0%R (weights cert f i ord0 * '[ \col_k polytope.`A (specialSimplex cert i) k, col i (witnesses cert)])%R
-      0%R (\sum_(i0 < d | i0 != i) '[ \col_k polytope.`A (specialSimplex cert i0) k, qf])%R) Hspos Hpos.
-      by rewrite add0r in Hres. by [].
-    case Hin: (zstar \in coneOf f).
-    have Hconezstar := Hcone zstar Hin. rewrite ltNge in Hzstar. by move/negP in Hzstar. by []. 
+       (\sum_(i : normalsOf f) (0%R : R))%R)%R.
+        apply: ler_sum => x _. rewrite vdotZl. apply: mulr_ge0_le0.
+        + apply: ge0_fconic.
+        + rewrite vdotC.
+          have Hfsvalx := fsvalP x.
+          move/in_normalsOfP: Hfsvalx => [i [Hif Hfv]]. rewrite Hfv /qf. by apply: Hsep.
+      rewrite [(\sum_(i : normalsOf f) (0%R : R))%R] big1 in Hle.
+      + exact: Hle.
+      + by move=> _ _.
+    have Hzstar : ('[zstar eps, qf] > 0)%R.
+      exact: (Hepspos (separation_indices cert f)).
+    apply/negP => Hin.
+    have Hconezstar := Hcone (zstar eps) Hin.
+    by move: Hzstar; rewrite ltNge Hconezstar.
   - move=> Hfmap.
     have Hsubset : coneOf f `<=` normalCone (mapping cert f).
-      apply: coneOfS. 
-      rewrite -(activeSets_cert Hfeas (mapping cert f) (Hmappoint f Hffac)).
+      apply: coneOfS. rewrite -(activeSets_cert Hfeas (mapping cert f) (Hmappoint f Hffac)).
       by exact: Hmapcheck f Hffac.
-    case Hin: (zstar \in coneOf f).
-    + move/poly_subsetP in Hsubset. 
-      have Hsubsetzstar := Hsubset zstar Hin.
-      rewrite -mem_polyE in Hsubsetzstar.
-      have HmapfInP := (fst Hfeas) (mapping cert f) (Hmappoint f Hffac).
-      move/(in_normalConeP (mapping cert f) zstar HmapfInP) in Hsubsetzstar.
-      by have Habs := maximizer_is_unique (mapping cert f) Hsubsetzstar.
-    + by [].
+    apply/negP => Hin. move/poly_subsetP in Hsubset.
+    have Hsubsetzstar := Hsubset (zstar eps) Hin.
+    rewrite -mem_polyE in Hsubsetzstar.
+    have HmapfInP := (fst Hfeas) (mapping cert f) (Hmappoint f Hffac).
+    move/(in_normalConeP (mapping cert f) (zstar eps) HmapfInP) in Hsubsetzstar.
+    have Habs := maximizer_is_unique eps Heps (mapping cert f) Hsubsetzstar.
+    exact: Hfmap Habs.
 Qed.
 
-Lemma zstar_is_dgeneric :
-  isKGeneric (set_to_asc (facets cert)) (d.+1) zstar.
+Lemma zstar_is_dgeneric (eps : R) :
+  (0 < eps)%R -> (forall j : 'I_d, ('[zstar eps, col j (witnesses cert)] > 0)%R) ->
+  isKGeneric (set_to_asc (facets cert)) (d.+1) (zstar eps).
 Proof.
-  move=> f Hf Hfdim.
-  case Hin : (zstar \in coneOf f).
+  move=> Heps Hepspos f Hf Hfdim.
+  case Hin : (zstar eps \in coneOf f).
   - move/in_set_to_ascP: Hf => [g [Hg Hfg]].
     have/poly_subsetP Hsub := coneOfS f g Hfg.
-    have Hzsin := Hsub zstar Hin. rewrite -mem_polyE in Hzsin.
+    have Hzsin := Hsub (zstar eps) Hin.
+    rewrite -mem_polyE in Hzsin.
     have Hgs : g = specialSimplex cert @: 'I_d.
       case: (g =P (specialSimplex cert @: 'I_d)) => Hcase.
       + by [].
       + move/eqP in Hcase.
-        have Habs := zstar_notin_other_cones g Hg Hcase.
+        have Habs := zstar_notin_other_cones eps Heps Hepspos g Hg Hcase.
         by rewrite Hzsin in Habs.
     rewrite Hgs in Hfg.
     have Hex : [exists i : 'I_d, normalVector polytope (specialSimplex cert i) \notin (normalsOf f)].
@@ -979,67 +1119,113 @@ Proof.
         case Hdimcone : (\pdim (coneOf f) == d.+1).
         + move/eqP in Hdimcone. rewrite Hdimcone in Hfdim. by rewrite ltnn in Hfdim.
         + by [].
-    move/existsP: Hex => [k Hk]. 
-    have Hforall : forall y, y \in coneOf f -> ('[y, col k (witnesses cert)] = 0)%R.
-      move=> y Hy.
-      move/in_coneOfP: Hy => [w [Hfin Hcomb]].
-      rewrite combineE in Hcomb. rewrite Hcomb. rewrite vdot_sumDl.
-      apply: big1 => i _. rewrite vdotZl. move/fsubsetP in Hfin. 
-      have HvalP := Hfin (fsval i) (fsvalP i).
-      have/fsubsetP Hsubset := normalsOfS f [set specialSimplex cert x | x : 'I_d] Hfg.
-      have Hval := Hsubset (fsval i) HvalP.
-      move/in_normalsOfP: Hval => [j [Hjf Hfsval]].
-      move/imsetP: Hjf => [l Hl Hjl]. rewrite Hjl in Hfsval.
-      have Hrew : normalVector polytope (specialSimplex cert l) = (\col_k polytope.`A (specialSimplex cert l) k)%R.
-        rewrite/normalVector. by apply/matrixP => o p; rewrite !mxE.
-      have/eqP Hdiff : l != k.
-        case Heq: (l == k).
-        + move/eqP in Heq. rewrite Heq in Hfsval. rewrite Hfsval in HvalP. 
-          by rewrite HvalP in Hk.
-        + by [].
-      have Hnull : ('[fsval i, col k (witnesses cert)] = 0)%R.
-        rewrite Hfsval. rewrite Hrew. case: (Hinvert l k).
-        + move=> [Habs _]. move/eqP in Habs. move/eqP in Hdiff. by rewrite Habs in Hdiff.
-        + by move=> [_ Hscal].
-      rewrite Hnull. by rewrite mulr0.
-    have Hzstar : ('[ zstar, col k (witnesses cert)] > 0)%R.
-      have Hsimpl : ('[ zstar, col k (witnesses cert)] = '[\col_i (polytope.`A (specialSimplex cert k) i), (col k (witnesses cert))])%R.
-        rewrite vdot_sumDl. rewrite (bigD1 k) //. simpl.
-        have Hnull : (\sum_(i < d | i != k) '[ \col_k0 polytope.`A (specialSimplex cert i) k0, 
-        col k (witnesses cert)] = 0)%R.
-        apply: big1 => i Hi. move/eqP in Hi. case: (Hinvert i k).
-        + move=> [Habs _]. move/eqP in Habs. move/eqP in Hi. by rewrite Habs in Hi.
-        + by move=> [_ Hscal].
-        rewrite Hnull. by rewrite addr0.
-      have Hpos : ('[ \col_i polytope.`A (specialSimplex cert k) i, col k (witnesses cert)] > 0)%R.
-        case: (Hinvert k k).
-        + by move=> [_ Hscal].
-        + move=> [Habs _]. move/eqP in Habs. by rewrite eqxx in Habs.
-      by rewrite Hsimpl.
-    have Hforallz := (Hforall zstar) Hin.
-    rewrite Hforallz in Hzstar. by rewrite ltxx in Hzstar.
+    move/existsP: Hex => [k Hk].
+    pose nvec := fun i : 'I_d => (\col_l polytope.`A (specialSimplex cert i) l)%R.
+    have Hnormal_eq (i : 'I_d) : normalVector polytope (specialSimplex cert i) = nvec i.
+      rewrite /normalVector /nvec. by apply/matrixP => l p; rewrite !mxE.
+    have Hnormal (i : 'I_d) : nvec i \in normalsOf [set specialSimplex cert x | x : 'I_d].
+      rewrite -Hnormal_eq. apply/in_normalsOfP. exists (specialSimplex cert i).
+      split=> //. by apply/imsetP; exists i.
+    have Hfree := inversibility_cert Hinvert.
+    have Huniq := free_uniq Hfree.
+    have Hnvec_inj : injective nvec.
+      move=> i j Hij.
+      have Hsize : size [seq nvec l | l <- enum 'I_d] = d.
+        by rewrite size_map size_enum_ord.
+      have Hisize : i < size [seq nvec l | l <- enum 'I_d].
+        by rewrite Hsize.
+      have Hjsize : j < size [seq nvec l | l <- enum 'I_d].
+        by rewrite Hsize.
+      apply: val_inj. apply/eqP.
+      rewrite -(@nth_uniq _ 0%R [seq nvec l | l <- enum 'I_d] i j Hisize Hjsize Huniq).
+      apply/eqP.
+      have Henum (l : 'I_d) : val l < size (enum 'I_d).
+        rewrite size_enum_ord. exact: ltn_ord.
+      rewrite (@nth_map 'I_d i 'cV[R]_d 0%R nvec (val i) (enum 'I_d) (Henum i)).
+      rewrite (@nth_map 'I_d j 'cV[R]_d 0%R nvec (val j) (enum 'I_d) (Henum j)).
+      by rewrite !nth_ord_enum.
+    pose phi : 'I_d -> normalsOf [set specialSimplex cert x | x : 'I_d] :=
+    fun i => Sub (nvec i) (Hnormal i).
+    have Hphi_inj : injective phi.
+      move=> i j Hij. apply: Hnvec_inj.
+      exact: (congr1 (fun x => val x) Hij).
+    have Hphi_surj : forall y, exists i : 'I_d, phi i == y.
+      move=> y.
+      have Hy := valP y.
+      move/in_normalsOfP in Hy.
+      case: Hy => [i [Hi Hyi]].
+      move/imsetP: Hi => [j Hj Hij].
+      exists j. apply/eqP. apply: val_inj. rewrite Hyi /phi /= Hij.
+      by rewrite Hnormal_eq.
+    pose psi := fun y => xchoose (Hphi_surj y).
+    have Hphi_psi : forall y, phi (psi y) = y.
+      move=> y. apply/eqP. exact: xchooseP (Hphi_surj y).
+    have Hpsi_phi : forall i, psi (phi i) = i.
+      move=> i. apply: Hphi_inj. exact: Hphi_psi.
+    have Hphi_bij : bijective phi.
+      apply: (@Bijective _ _ phi psi).
+      - exact: Hpsi_phi.
+      - exact: Hphi_psi.
+    have Hphi_bij_on : {on [pred i | predT i], bijective phi}.
+      exact: onW_bij _ Hphi_bij.
+    move/in_coneOfP: Hin => [w [Hfin Hcomb]].
+    have HfinS : (finsupp w `<=` normalsOf [set specialSimplex cert x | x : 'I_d])%fset.
+      apply: fsubset_trans Hfin _.
+      exact: normalsOfS f [set specialSimplex cert x | x : 'I_d] Hfg.
+    rewrite (combinewE HfinS) in Hcomb.
+    rewrite (reindex phi Hphi_bij_on) /= in Hcomb.
+    have Hcomb' : zstar eps = (\sum_(i < d) w (nvec i) *: nvec i)%R.
+      exact: Hcomb.
+    have Hdiff : (\sum_(i < d) (eps ^+ (d.-1 - i) - w (nvec i)) *: nvec i)%R = 0%R.
+      have Hrew : (\sum_(i < d) (eps ^+ (d.-1 - i) - w (nvec i)) *: nvec i)%R =
+      (\sum_(i < d) (eps ^+ (d.-1 - i) *: nvec i - w (nvec i) *: nvec i))%R.
+        apply: eq_bigr => i _. by rewrite scalerBl.
+      rewrite Hrew sumrB. rewrite -Hcomb'. by rewrite /zstar /nvec subrr.
+    have Hfree' : free [tuple nvec i | i < d].
+      exact: Hfree.
+    move/freeP: Hfree' => HfreeP.
+    have Hdiff' : (\sum_(i < d) (eps ^+ (d.-1 - i) - w (nvec i))
+    *: ([seq nvec l | l <- enum 'I_d]`_i))%R = 0%R.
+      have Hrew : (\sum_(i < d) (eps ^+ (d.-1 - i) - w (nvec i))
+      *: ([seq nvec l | l <- enum 'I_d]`_i))%R = (\sum_(i < d)
+     (eps ^+ (d.-1 - i) - w (nvec i)) *: nvec i)%R.
+        apply: eq_bigr => i _.
+        rewrite (nth_map i 0%R).
+        - by rewrite nth_ord_enum.
+        - by rewrite size_enum_ord.
+      by rewrite Hrew Hdiff.
+    have Hcoeff := HfreeP (fun i => (eps ^+ (d.-1 - i) - w (nvec i))%R) Hdiff' k.
+    have Hwzero : w (nvec k) = 0%R.
+      apply/eqP. apply/negPn. apply/negP => Hwk.
+      have Hmem : nvec k \in finsupp w.
+        by rewrite mem_finsupp.
+      have/fsubsetP Hsubw := Hfin.
+      have Hmemf := Hsubw (nvec k) Hmem.
+      by rewrite Hnormal_eq Hmemf in Hk.
+    rewrite Hwzero subr0 in Hcoeff.
+   have Hpow : (0 < eps ^+ (d.-1 - k))%R.
+      by apply: exprn_gt0.
+    by rewrite Hcoeff ltxx in Hpow.
   - by [].
 Qed.
 
 Lemma exists_special_point :
   existsSpecialPoint (normalVector polytope) (set_to_asc (facets cert)).
 Proof.
-  exists zstar. split.
-  - exact: zstar_is_dgeneric.
-  - have Hsing : [set F in facetsOf (set_to_asc (facets cert)) | zstar \in coneOf F] = [set (specialSimplex cert @: 'I_d)].
-      apply/setP => x. apply/idP/idP.
-      + move=> Hx. rewrite inE in Hx. move/andP: Hx => [Hxf Hzx].
-        case Heqx: (x == (specialSimplex cert @: 'I_d)).
-        * by rewrite in_set1.
-        * rewrite (facets_cert Hfacets) in Hxf.
-          have Hneq : x != [set specialSimplex cert x | x : 'I_d]. by rewrite /negb Heqx.
-          have Habs := zstar_notin_other_cones x Hxf Hneq. by rewrite Hzx in Habs.
-      + move=> Hx. rewrite inE. apply/andP. split.
-        rewrite in_set1 in Hx. move/eqP in Hx. rewrite Hx. rewrite (facets_cert Hfacets).
-        exact: (fst HspecSimp). rewrite in_set1 in Hx. move/eqP in Hx. rewrite Hx.
-        exact: zstar_in_specialCone.
-    rewrite Hsing. rewrite cards1.
-    by [].
+  have [eps [Heps Hepspos]] := exists_positive_eps.
+  have /andP [Heps0 Heps1] := Heps.
+  exists (zstar eps). split.
+  - exact: zstar_is_dgeneric eps Heps0 Hepspos.
+  - have Hset : [set f in facets cert | zstar eps \in coneOf f] = [set specialSimplex cert @: 'I_d].
+      apply/setP => f. rewrite !inE. apply/idP/eqP.
+      + move/andP => [Hf Hin].
+        apply/eqP. apply/negPn. apply/negP => Hneq.
+        have Hnot := zstar_notin_other_cones eps Heps0 Hepspos f Hf Hneq.
+        by rewrite Hin in Hnot.
+      + move=> ->.
+        rewrite (fst HspecSimp) /=.
+        exact: zstar_in_specialCone eps Heps0.
+    by rewrite (facets_cert Hfacets) Hset cards1.
 Qed.
 
 End SpecialPoint.
@@ -1060,7 +1246,6 @@ Local Notation mappingHasImageInPoints := (mappingHasImageInPoints d R).
 Local Notation graphVerticesAreFacets := (graphVerticesAreFacets d R ).
 Local Notation graphIsUndirected := (graphIsUndirected d R).
 Local Notation specialSimplexInSpecialCone := (specialSimplexInSpecialCone d R).
-Local Notation weightsAreStrictlyPositiveVectors := (weightsAreStrictlyPositiveVectors d R).
 Local Notation feasibility_check := (feasibility_check d R).
 Local Notation mapping_check := (mapping_check d R).
 Local Notation graph_check := (graph_check d R).
@@ -1088,8 +1273,7 @@ Definition well_formedness_check_completeness :=
   mappingHasImageInPoints cert /\ 
   graphVerticesAreFacets cert /\ 
   graphIsUndirected cert /\ 
-  specialSimplexInSpecialCone cert /\
-  weightsAreStrictlyPositiveVectors cert.
+  specialSimplexInSpecialCone cert.
 
 Definition check_certificate_completeness :=
   well_formedness_check_completeness /\ 
@@ -1104,19 +1288,19 @@ Theorem certificate_completeness :
 Proof.
   move=> H.
   move: H => [Hwell [Hfeas [Hmapcheck [Hgraph [Hinvert Hsep]]]]].
-  move: Hwell => [Hfacets [Hmappoint [Hvert [Hundir [HspecSimp Hweights]]]]].
+  move: Hwell => [Hfacets [Hmappoint [Hvert [Hundir HspecSimp]]]].
   have Hnonemp : facets cert != set0.
     apply/set0Pn. exists (specialSimplex cert @: 'I_d). exact: fst HspecSimp.
   have HspecVertInV : specialVertex \in points.
     rewrite -(snd HspecSimp). by apply: Hmappoint; apply: (fst HspecSimp).
-  have Hodd := odd_covering_theorem 
-  (set_to_asc (facets cert)) 
-  (set_to_asc_is_asc (facets cert))
-  (dim_cert cert Hfacets Hnonemp) Hnormals
-  (ridges_have_even_incidence Hdim Hfacets Hvert Hgraph Hundir)
-  (cones_are_pointed Hfeas Hfulldim Hfacets Hmappoint Hmapcheck)
-  (exists_special_point Hfacets Hfeas Hmappoint HspecSimp Hweights
-   Hmapcheck Hinvert Hsep).
+  have Hodd := odd_covering_theorem
+    (set_to_asc (facets cert))
+    (set_to_asc_is_asc (facets cert))
+    (dim_cert cert Hfacets Hnonemp) Hnormals
+    (ridges_have_even_incidence Hdim Hfacets Hvert Hgraph Hundir)
+    (cones_are_pointed Hfeas Hfulldim Hfacets Hmappoint Hmapcheck)
+    (exists_special_point Hfacets Hfeas Hmappoint HspecSimp
+      Hmapcheck Hinvert Hsep).
   split=>//.
   - apply: covering_criterion.
     + exact: (fst Hfeas).
@@ -1238,7 +1422,6 @@ Local Notation mappingHasImageInPoints := (mappingHasImageInPoints d R).
 Local Notation graphVerticesAreFacets := (graphVerticesAreFacets d R ).
 Local Notation graphIsUndirected := (graphIsUndirected d R).
 Local Notation specialSimplexInSpecialCone := (specialSimplexInSpecialCone d R).
-Local Notation weightsAreStrictlyPositiveVectors := (weightsAreStrictlyPositiveVectors d R).
 Local Notation feasibility_check := (feasibility_check d R).
 Local Notation mapping_check := (mapping_check d R).
 Local Notation graph_check := (graph_check d R).
@@ -1270,12 +1453,11 @@ Hypothesis Hdim : d > 0.
 Hypothesis Hnormals : forall i : 'I_m, (normalVector polytope i <> 0)%R.
 
 Definition well_formedness_check :=
-  facetsAreDSimplices cert /\ 
-  mappingHasImageInPoints cert /\ 
-  graphVerticesAreFacets cert /\ 
-  graphIsUndirected cert /\ 
+  facetsAreDSimplices cert /\
+  mappingHasImageInPoints cert /\
+  graphVerticesAreFacets cert /\
+  graphIsUndirected cert /\
   specialSimplexInSpecialCone cert /\
-  weightsAreStrictlyPositiveVectors cert /\
   flagIndicesAreInActiveSets cert /\
   flagVerticesArePoints cert.
 
@@ -1293,7 +1475,7 @@ Theorem certificate_correctness :
 Proof.
   move=> H.
   move: H => [Hwell [Hfeas [Hmapcheck [Hgraph [Hinvert [Hsep Hflagcheck]]]]]].
-  move: Hwell => [Hfacets [Hmappoint [Hvert [Hundir [HspecSimp [Hweights [Hflagact Hflagvert]]]]]]].
+  move: Hwell => [Hfacets [Hmappoint [Hvert [Hundir [HspecSimp [Hflagact Hflagvert]]]]]].
   have HspecVertInV : specialVertex \in points.
     rewrite -(snd HspecSimp). by apply: Hmappoint; apply: (fst HspecSimp).
   have Hfulldim : \pdim '[polytope] = d.+1.
