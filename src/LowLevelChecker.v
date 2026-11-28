@@ -588,7 +588,7 @@ Definition isRootIndexWellFormed (cert : Certificate) :=
 Definition isPermWellFormed (cert : Certificate) :=
   let perm := perm (root cert) in
   (length perm =? dimension cert)%uint63
-  && ifor_all_range0 (fun i => mem Uint63.eqb i perm) (dimension cert).
+  && ifor_all_range0 (fun i => mem Uint63.eqb perm i) (dimension cert).
 
 Definition areSepVectorsWellFormed (cert : Certificate) :=
   let sepVectors := sepVectors (root cert) in
@@ -692,13 +692,13 @@ Definition mapping_check (cert : Certificate) :=
   bfor_all (fun f => subset Uint63.ltb f.1 (activeSet (BigArray.get vertices f.2))) facets.
 
 (* returns <a_i, f_j> *)
-Definition scalarProductNormalSep (cert : Certificate) (i j : uint63) :=
+Definition scalarProductNormalSep (cert : Certificate) (i j : int) :=
   let inequalities := inequalities cert in
   let facets := facets cert in
   let sepVectors := sepVectors (root cert) in
   array_bigZ_dot (normal (inequalities.[i])) sepVectors.[j].
 
-Definition inversibility_check (cert : Certificate) :=
+Definition sepVectors_check (cert : Certificate) :=
   let d := dimension cert in
   let rootIndex := rootIndex (root cert) in
   let facet := description (BigArray.get (facets cert) rootIndex) in
@@ -706,7 +706,7 @@ Definition inversibility_check (cert : Certificate) :=
   ifor_all_range0  
     (fun j => 
       (0 <? scalarProductNormalSep cert (facet.[perm.[j]]) j)%bigZ
-      && (ifor_all_range0 (fun k => facet.[perm.[j]] k =? 0)%bigZ i) 
+      && (ifor_all_range0 (fun k => scalarProductNormalSep cert (facet.[perm.[j]]) k =? 0)%bigZ j) 
     ) d.
 
 Definition sepNormalSets_check (cert : Certificate) :=
@@ -716,9 +716,9 @@ Definition sepNormalSets_check (cert : Certificate) :=
   let vertices := vertices cert in
   let vstar_active_set := activeSet (BigArray.get vertices vstar) in
   let sepNormalSets := sepNormalSets (root cert) in
-  ifor_all 
+  ifor_all_range0 
     (fun j => 
-      for_all (fun i => (scalarProductNormalSep cert vstar_active_set.[i] j <=? 0)%bigZ) sepNormalSets
+      for_all (fun i => (scalarProductNormalSep cert vstar_active_set.[i] j <=? 0)%bigZ) sepNormalSets.[j]
     ) d.
 
 Definition sepIndices_check (cert : Certificate) :=
@@ -732,7 +732,7 @@ Definition sepIndices_check (cert : Certificate) :=
     (fun k f acc => 
       if ~~ (k =? rootIndex)%uint63 && (mapping f =? vstar)%uint63 then
         let '(res, idx) := acc in
-        (res && (subset Uint63.ltb (description f) (sepNormalSets.[sepIndices.[k]])))
+        (res && (subset Uint63.ltb (description f) (sepNormalSets.[sepIndices.[idx]])), (idx+1)%uint63)
       else 
         acc) 
     facets (true, 0%uint63) in res.
@@ -784,33 +784,6 @@ Definition flag_check (cert : Certificate) :=
           (for_all_range0 (fun ineq => ~~ (mem_intlist active_set.[ineq] diff)) ineqs i) 
         && ~~ (mem_sorted Uint63.ltb (activeSet (BigArray.get vertices w)) active_set.[ineqs.[i]]))
       witness) vertices.
-
-Definition full_dim_feasibility_check (cert : Certificate) :=
-  let ineqs := inequalities cert in
-  let point := fullDimPoint (full_dim cert) in
-  let dirs := fullDimDir (full_dim cert) in
-  for_all (fun dir => 
-    for_all (fun ineq => 
-    (array_bigZ_add_dot (normal ineq) (numerators point) dir <=? (bound ineq) * (NativeBig.z_of_n (commonDenominator point)))%bigZ) 
-    ineqs
-  ) dirs
-  &&
-  for_all 
-    (fun ineq => (array_bigZ_dot (normal ineq) (numerators point) <=? (bound ineq) * (NativeBig.z_of_n (commonDenominator point)))%bigZ) 
-    ineqs.
-
-Definition full_dim_inverse_check (cert : Certificate) :=
-  let dirs := fullDimDir (full_dim cert) in
-  let inv := fullDimInverse (full_dim cert) in
-  for_alli_matrix 
-    (fun i j x => 
-      let x := array_bigZ_dot dirs.[i] inv.[j] in
-      if (i =? j)%uint63 then ~~ (x =? 0)%bigZ else (x =? 0)%bigZ
-    ) inv.
-
-Definition full_dim_check (cert : Certificate) :=
-  (full_dim_feasibility_check cert) 
-  && (full_dim_inverse_check cert).
 
 (* The distance certificate: one label per vertex, the source labelled 0 *)
 Definition areDistancesWellFormed (cert : Certificate) (dc : DistanceCertificate) :=
