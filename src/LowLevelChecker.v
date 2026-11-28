@@ -598,13 +598,10 @@ Definition areSepVectorsWellFormed (cert : Certificate) :=
 
 Definition areSepNormalSetsWellFormed (cert : Certificate) :=
   let sepNormalSets := sepNormalSets (root cert) in
-  let vstar := mapping (BigArray.get (facets cert) (rootIndex (root cert))) in
-  let vertices := vertices cert in
-  let nb_normals_vstar := length (activeSet (BigArray.get vertices vstar)) in
-  let d := dimension cert in
-  (length sepNormalSets =? d)%uint63 
-  && (for_all (isStrictlySorted Uint63.ltb) sepNormalSets)
-  && (for_all (allInRange Uint63.leb (0%uint63) (d-1)%uint63) sepNormalSets).
+  let m := nb_inequalities cert in
+  (length sepNormalSets =? dimension cert)%uint63
+  && for_all (isStrictlySorted Uint63.ltb) sepNormalSets
+  && for_all (for_all (fun i => (i <? m)%uint63)) sepNormalSets.
 
 Definition areSepIndicesWellFormed (cert : Certificate) :=
   let d := dimension cert in
@@ -710,16 +707,9 @@ Definition sepVectors_check (cert : Certificate) :=
     ) d.
 
 Definition sepNormalSets_check (cert : Certificate) :=
-  let d := dimension cert in
-  let rootIndex := rootIndex (root cert) in
-  let vstar := mapping (BigArray.get (facets cert) rootIndex) in
-  let vertices := vertices cert in
-  let vstar_active_set := activeSet (BigArray.get vertices vstar) in
-  let sepNormalSets := sepNormalSets (root cert) in
-  ifor_all_range0 
-    (fun j => 
-      for_all (fun i => (scalarProductNormalSep cert vstar_active_set.[i] j <=? 0)%bigZ) sepNormalSets.[j]
-    ) d.
+  for_alli (fun j s =>
+    for_all (fun i => (scalarProductNormalSep cert i j <=? 0)%bigZ) s)
+    (sepNormalSets (root cert)).
 
 Definition sepIndices_check (cert : Certificate) :=
   let rootIndex := rootIndex (root cert) in
@@ -839,7 +829,7 @@ Definition check_certificate (cert : Certificate) :=
   && (feasibility_check cert) (* T1 *)
   && (mapping_check cert)     (* T2 *)
   && (graph_check cert)       (* T3 *)
-  && (root_check cert).       (* T4 + T5 *)  
+  && (root_check cert).       (* T4 + T5 *) 
 
 End VtxContainment.
 
