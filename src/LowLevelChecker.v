@@ -368,7 +368,7 @@ Definition bisVertex (g : BGraph) (x : int) :=
 
 (* The function is not defined for all x and must be used together with bisVertex. *)
 Definition bisLocallyUndirected (g : BGraph) (x : int) :=
-  for_all (fun y => mem (Uint63.eqb) (BigArray.get g y) x) (BigArray.get g x).
+  for_all (fun y => mem Uint63.eqb (BigArray.get g y) x) (BigArray.get g x).
 
 Definition bisUndirected (g : BGraph) :=
   bfor_alli (fun i _ => bisLocallyUndirected g i) g.
@@ -423,15 +423,13 @@ Definition Facet := (Description * Mapping)%type.
 Definition Facets := array Facet.
 Definition BFacets := BigArray.array Facet.
 
-Definition SimplexIndex := int.
-Definition ActiveInverse := array int.
-Definition Witness := array bigZ.
-Definition Witnesses := array Witness.
-Definition ScalarProducts := array (array bigZ).
-Definition Weight := array (int * bigZ). (* sparse representation *)
-Definition Weights := array Weight.
-Definition FullDim := (Point * (array (array bigZ) * array (array bigZ)))%type.
-Definition Root := (SimplexIndex * (ActiveInverse * (Witnesses * (ScalarProducts * Weights))))%type. 
+Definition RootIndex := int.
+Definition Perm := array int.
+Definition SepVectors := array (array bigZ).
+Definition SepNormalSets := array (array int).
+Definition SepIndices := array int. 
+
+Definition Root := (RootIndex * (Perm * (SepVectors * (SepNormalSets * SepIndices))))%type. 
 
 Record Certificate := {
   nb_inequalities : int;
@@ -443,7 +441,6 @@ Record Certificate := {
   geom_graph : BGraph;
   geom_edge_sources : BigArray.array (array int);
   geom_edge_local_targets : BigArray.array (array int);
-  full_dim : FullDim;
   root : Root
 }.
 
@@ -452,7 +449,7 @@ Record Certificate := {
 Definition DistanceCertificate := (int * BigArray.array int)%type.
 
 Definition build_cert c : Certificate :=
-  let '(nb_ineq, (dim, (ineqs, (verts, ((gr,facs), ((geom_gr, (src, tgt)), (full_dim, rt))))))) := c in
+  let '(nb_ineq, (dim, (ineqs, (verts, ((gr,facs), ((geom_gr, (src, tgt)), rt)))))) := c in
   {|
     nb_inequalities := nb_ineq;
     dimension := dim;
@@ -463,7 +460,6 @@ Definition build_cert c : Certificate :=
     geom_graph := geom_gr;
     geom_edge_sources := src;
     geom_edge_local_targets := tgt;
-    full_dim := full_dim;
     root := rt
   |}.
 
@@ -480,14 +476,11 @@ Definition point : Vertex -> Point := compose fst snd.
 Definition flag : Vertex -> Flag := compose snd snd.
 Definition description : Facet -> Description := fst.
 Definition mapping : Facet -> Mapping := snd.
-Definition simplexIndex : Root -> SimplexIndex := fst.
-Definition activeInverse : Root -> ActiveInverse := compose fst snd.
-Definition witnesses : Root -> Witnesses := compose (compose fst snd) snd.
-Definition scalarProducts : Root -> ScalarProducts := compose (compose (compose fst snd) snd) snd.
-Definition weights : Root -> Weights := compose (compose (compose snd snd) snd) snd.
-Definition fullDimPoint : FullDim -> Point := fst.
-Definition fullDimDir : FullDim -> array (array bigZ) := compose fst snd.
-Definition fullDimInverse : FullDim -> array (array bigZ) := compose snd snd.
+Definition rootIndex : Root -> RootIndex := fst.
+Definition perm : Root -> Perm := compose fst snd.
+Definition sepVectors : Root -> SepVectors := compose (compose fst snd) snd.
+Definition sepNormalSets : Root -> SepNormalSets := compose (compose (compose fst snd) snd) snd.
+Definition sepIndices : Root -> SepIndices := compose (compose (compose snd snd) snd) snd.
 Definition dist_source : DistanceCertificate -> int := fst.
 Definition distances : DistanceCertificate -> BigArray.array int := snd.
 
@@ -587,78 +580,50 @@ Definition areGeomEdgeLocalTargetsWellFormed (cert : Certificate) :=
   && bfor_alli_matrix (fun i j v => inRange Uint63.leb (0%uint63)
   (length(BigArray.get graph (BigArray.get geom_edge_sources i).[j])-1)%uint63 v) geom_edge_local_targets.
 
-Definition isFullDimPointWellFormed (cert : Certificate) :=
-  let fullDimPoint := fullDimPoint (full_dim cert) in
-  (~~(commonDenominator fullDimPoint =? 0)%bigN)
-  && (hasLength (dimension cert) (numerators fullDimPoint)).
-
-Definition isFullDimDirWellFormed (cert : Certificate) :=
-  let fullDimDir := fullDimDir (full_dim cert) in
-  (hasLength (dimension cert) fullDimDir)
-  && (for_all (hasLength (dimension cert)) fullDimDir).
-
-Definition isFullDimInverseWellFormed (cert : Certificate) :=
-  let fullDimInverse := fullDimInverse (full_dim cert) in
-  (hasLength (dimension cert) fullDimInverse)
-  && (for_all (hasLength (dimension cert)) fullDimInverse).
-
-Definition isFullDimWellFormed (cert : Certificate) :=
-  (isFullDimPointWellFormed cert)
-  && (isFullDimDirWellFormed cert)
-  && (isFullDimInverseWellFormed cert).
-
-Definition isSimplexIndexWellFormed (cert : Certificate) :=
+Definition isRootIndexWellFormed (cert : Certificate) :=
   let root := root cert in
   let nbFacets := BigArray.length (facets cert) in
-  inRange Uint63.leb (0%uint63) (nbFacets-1)%uint63 (simplexIndex root).
+  inRange Uint63.leb (0%uint63) (nbFacets-1)%uint63 (rootIndex root).
 
-Definition isActiveInverseWellFormed (cert : Certificate) :=
-  let activeInverse := activeInverse (root cert) in
-  let vertices := vertices cert in
-  let vstar := mapping (BigArray.get (facets cert) (simplexIndex (root cert))) in
-  (length activeInverse =? nb_inequalities cert)%uint63
-  && for_alli (fun i k => (activeInverse.[k] =? i)%uint63) (activeSet (BigArray.get vertices vstar)).
+Definition isPermWellFormed (cert : Certificate) :=
+  let perm := perm (root cert) in
+  (length perm =? dimension cert)%uint63
+  && ifor_all_range0 (fun i => mem Uint63.eqb i perm) (dimension cert).
 
-(* witnesses = vectors f_j *)
-Definition areWitnessesWellFormed (cert : Certificate) :=
-  let d := dimension cert in 
-  let witnesses := (witnesses (root cert)) in
-  (length witnesses =? d)%uint63 
-  && (for_all (hasLength d) witnesses).
-
-Definition areScalarProductsWellFormed (cert : Certificate) :=
+Definition areSepVectorsWellFormed (cert : Certificate) :=
+  let sepVectors := sepVectors (root cert) in
   let d := dimension cert in
-  let facets := facets cert in
-  let scalarProducts := (scalarProducts (root cert)) in
-  let simplexIndex := (simplexIndex (root cert)) in
+  (length sepVectors =? d)%uint63 
+  && (for_all (hasLength d) sepVectors).
+
+Definition areSepNormalSetsWellFormed (cert : Certificate) :=
+  let sepNormalSets := sepNormalSets (root cert) in
+  let vstar := mapping (BigArray.get (facets cert) (rootIndex (root cert))) in
   let vertices := vertices cert in
-  (length scalarProducts =? length (activeSet (BigArray.get vertices (mapping (BigArray.get facets simplexIndex)))))%uint63
-  && (for_all (hasLength d) scalarProducts).
+  let nb_normals_vstar := length (activeSet (BigArray.get vertices vstar)) in
+  let d := dimension cert in
+  (length sepNormalSets =? d)%uint63 
+  && (for_all (isStrictlySorted Uint63.ltb) sepNormalSets)
+  && (for_all (allInRange Uint63.leb (0%uint63) (d-1)%uint63) sepNormalSets).
 
-Definition isSparseVectorWellFormed d (w : Weight) :=
-  for_all (fun '(i,_) => inRange Uint63.leb (0%uint63) (d-1)%uint63 i) w (* this test can be replace by 
-                                                                          * w.[length w - 1] < d
-                                                                          * if need be *)
-  && isStrictlySorted (fun '(i,_) '(j, _) => (i <? j)%uint63) w
-  && for_all (fun '(_, x) => ~~ (0 =? x)%bigZ) w.
-
-Definition areWeightsWellFormed (cert : Certificate) :=
-  let d := dimension cert in 
-  let weights := weights (root cert) in
-  let simplexIndex := simplexIndex (root cert) in
+Definition areSepIndicesWellFormed (cert : Certificate) :=
+  let d := dimension cert in
+  let sepIndices := sepIndices (root cert) in
+  let rootIndex := rootIndex (root cert) in
   let facets := facets cert in
-  let n := bcounti (fun i x => ~~(i =? simplexIndex)%uint63 && (mapping x =?
-  mapping (BigArray.get facets simplexIndex))%uint63) facets in
-  (length weights =? n)%uint63 
-  && for_all (isSparseVectorWellFormed d) weights.
+  let n := bcounti 
+    (fun i x => ~~ (i =? rootIndex)%uint63 
+                && (mapping x =? mapping (BigArray.get facets rootIndex))%uint63) facets in
+  (length sepIndices =? n)%uint63 
+  && (for_all (inRange Uint63.leb (0%uint63) (d-1)%uint63) sepIndices).
 
 Definition isRootWellFormed (cert : Certificate) :=
-  (isSimplexIndexWellFormed cert)
-  && (isActiveInverseWellFormed cert)
-  && (areWitnessesWellFormed cert)
-  && (areScalarProductsWellFormed cert)
-  && (areWeightsWellFormed cert).
-  
+  (isRootIndexWellFormed cert)
+  && (isPermWellFormed cert)
+  && (areSepVectorsWellFormed cert)
+  && (areSepNormalSetsWellFormed cert)
+  && (areSepIndicesWellFormed cert).
+
 Definition areActiveSetsUnique (cert : Certificate) :=
   let vertices := vertices cert in
   bisStrictlySorted (fun vertex1 vertex2 => (ltbArray Uint63.eqb Uint63.ltb) (activeSet vertex1) (activeSet vertex2)) vertices.
@@ -726,54 +691,48 @@ Definition mapping_check (cert : Certificate) :=
   let vertices := vertices cert in
   bfor_all (fun f => subset Uint63.ltb f.1 (activeSet (BigArray.get vertices f.2))) facets.
 
-Definition scalarProducts_check (cert : Certificate) :=
+(* returns <a_i, f_j> *)
+Definition scalarProductNormalSep (cert : Certificate) (i j : uint63) :=
   let inequalities := inequalities cert in
-  let vertices := vertices cert in
-  let witnesses := witnesses (root cert) in
-  let scalarProducts := scalarProducts (root cert) in
-  let vstar := mapping (BigArray.get (facets cert) (simplexIndex (root cert))) in
-  for_alli_matrix (fun i j x => (x =? array_bigZ_dot (normal 
-  (inequalities.[(activeSet (BigArray.get vertices vstar)).[i]])) witnesses.[j])%bigZ) scalarProducts.
+  let facets := facets cert in
+  let sepVectors := sepVectors (root cert) in
+  array_bigZ_dot (normal (inequalities.[i])) sepVectors.[j].
 
 Definition inversibility_check (cert : Certificate) :=
   let d := dimension cert in
-  let activeInverse := activeInverse (root cert) in
-  let scalarProducts := scalarProducts (root cert) in 
-  let vstar := description (BigArray.get (facets cert) (simplexIndex (root cert))) in
-  for_alli 
-    (fun i idx => 
-      ifor_all_range0 
-        (fun j => 
-          if (i =? j)%uint63 then 
-            (0 <? scalarProducts.[activeInverse.[idx]].[j])%bigZ 
-          else 
-            (0 =? scalarProducts.[activeInverse.[idx]].[j])%bigZ
-        ) d%uint63
-    ) vstar.
+  let rootIndex := rootIndex (root cert) in
+  let facet := description (BigArray.get (facets cert) rootIndex) in
+  let perm := perm (root cert) in
+  ifor_all_range0  
+    (fun j => 
+      (0 <? scalarProductNormalSep cert (facet.[perm.[j]]) j)%bigZ
+      && (ifor_all_range0 (fun k => facet.[perm.[j]] k =? 0)%bigZ i) 
+    ) d.
 
-Definition isSparseVectorPositive (w : Weight) :=
-  (0 <? length w)%uint63 && (for_all (fun '(_,x) => (0 <=? x)%bigZ) w).
+Definition sepNormalSets_check (cert : Certificate) :=
+  let d := dimension cert in
+  let rootIndex := rootIndex (root cert) in
+  let vstar := mapping (BigArray.get (facets cert) rootIndex) in
+  let vertices := vertices cert in
+  let vstar_active_set := activeSet (BigArray.get vertices vstar) in
+  let sepNormalSets := sepNormalSets (root cert) in
+  ifor_all 
+    (fun j => 
+      for_all (fun i => (scalarProductNormalSep cert vstar_active_set.[i] j <=? 0)%bigZ) sepNormalSets
+    ) d.
 
-Definition separability_check (cert : Certificate) :=
+Definition sepIndices_check (cert : Certificate) :=
+  let rootIndex := rootIndex (root cert) in
+  let vstar := mapping (BigArray.get (facets cert) rootIndex) in
   let facets := facets cert in
-  let activeInverse := activeInverse (root cert) in
-  let simplexIndex := simplexIndex (root cert) in
-  let scalarProducts := scalarProducts (root cert) in
-  let weights := weights (root cert) in
-  let vstar := mapping (BigArray.get facets simplexIndex) in
+  let sepIndices := sepIndices (root cert) in
+  let sepNormalSets := sepNormalSets (root cert) in
   let '(res, _) :=
     bfoldi
     (fun k f acc => 
-      if ~~ (k =? simplexIndex)%uint63 && (f.2 =? vstar)%uint63 then
+      if ~~ (k =? rootIndex)%uint63 && (mapping f =? vstar)%uint63 then
         let '(res, idx) := acc in
-        (res 
-        && 
-        for_all 
-          (fun i => 
-            (isSparseVectorPositive weights.[acc.2])
-            && (sparse_array_bigZ_dot weights.[acc.2] scalarProducts.[activeInverse.[i]] <=? 0)%bigZ) 
-            f.1,
-        (idx + 1)%uint63) 
+        (res && (subset Uint63.ltb (description f) (sepNormalSets.[sepIndices.[k]])))
       else 
         acc) 
     facets (true, 0%uint63) in res.
@@ -894,22 +853,20 @@ Definition well_formedness_check (cert : Certificate) :=
   && (isGraphWellFormed cert)
   && (areFacetsWellFormed cert)
   && (isRootWellFormed cert)
-  && (isFullDimWellFormed cert)
   && (areActiveSetsUnique cert)
   && (areFacetsUnique cert).
 
 Definition root_check (cert : Certificate) :=
-     (scalarProducts_check cert)
-  && (inversibility_check cert) (* T4 *)
-  && (separability_check cert). (* T5 *)
+     (sepVectors_check cert)    (* T4 *)
+  && (sepNormalSets_check cert) (* verification of the sets S_j *)
+  && (sepIndices_check cert).   (* T5 *)
 
 Definition check_certificate (cert : Certificate) :=
      (well_formedness_check cert)
   && (feasibility_check cert) (* T1 *)
   && (mapping_check cert)     (* T2 *)
   && (graph_check cert)       (* T3 *)
-  && (root_check cert)        (* T4 + T5 *)  
-  && (full_dim_check cert).
+  && (root_check cert).       (* T4 + T5 *)  
 
 End VtxContainment.
 
