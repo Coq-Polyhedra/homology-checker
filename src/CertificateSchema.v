@@ -158,21 +158,17 @@ Definition sparse_vector_schema :=
   Packed.array sparse_entry_schema.
 
 Definition root_schema :=
-  Packed.pair Packed.int63
-    (Packed.pair int_array_schema
-      (Packed.pair z_matrix_schema
-        (Packed.pair z_matrix_schema
-          (Packed.array sparse_vector_schema)))).
+  Packed.pair Packed.int63                           (* RootIndex *)
+    (Packed.pair int_array_schema                    (* Perm *)
+      (Packed.pair z_matrix_schema                   (* SepVectors *)
+        (Packed.pair (Packed.array int_array_schema) (* SepNormalSets *)
+                     int_array_schema))).            (* SepIndices *)
 
-(** The vertex table is indexed by vertices, hence big; the inequality table
-    is indexed by inequalities and stays a plain [PArray], as does [weights]
-    inside [root_schema]. *)
 Definition certificate_payload_schema :=
   Packed.pair (Packed.array inequality_schema)
     (Packed.pair (big_array item_schema)
       (Packed.pair simplex_graph_schema
-        (Packed.pair geom_schema
-          (Packed.pair full_dim_schema root_schema)))).
+        (Packed.pair geom_schema root_schema))).
 
 Definition certificate_wire_schema :=
   Packed.pair Packed.int63
