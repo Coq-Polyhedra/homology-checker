@@ -64,7 +64,11 @@ ROCQ_RESULT = re.compile(r"^\s*= (?P<verdict>true|false|None|Some (?:0x[0-9a-f]+
 # Report columns: (header, stage, phases summed). A single phase is the tool's
 # own timing of that phase. None is the wall time of the whole process. The
 # vertex check covers T1-T6, and the graph check adds T7.
-CHECKS = ["vertex equality", "graph equality"]
+CHECKS = ["vertex set certification", "graph certification"]
+LEGACY_CHECK_LABELS = {
+    "vertex equality": "vertex set certification",
+    "graph equality": "graph certification",
+}
 REPORT_COLUMNS = [
     ("cert", "cert", [None]),
     ("cert_build", "cert", ["Create certificate in memory"]),
@@ -314,10 +318,11 @@ def stage_check(cfg, base):
     def on_line(line):
         m = CHECKER_RECORD.match(line)
         if m:
-            phases[m["label"]] = float(m["secs"])
+            label = LEGACY_CHECK_LABELS.get(m["label"], m["label"])
+            phases[label] = float(m["secs"])
             if m["verdict"]:
-                verdicts[m["label"]] = m["verdict"]
-            say(f"    {m['label'] + ':':<54}{with_ratio(float(m['secs']), lrs_s)}"
+                verdicts[label] = m["verdict"]
+            say(f"    {label + ':':<54}{with_ratio(float(m['secs']), lrs_s)}"
                 + (f"  {m['verdict']}" if m["verdict"] else ""))
         else:
             say(f"    {line}")
@@ -357,7 +362,7 @@ def stage_rocq(cfg, base):
     def on_line(line):
         nonlocal label
         if m := ROCQ_LABEL.match(line):
-            label = m["label"]
+            label = LEGACY_CHECK_LABELS.get(m["label"], m["label"])
         elif (m := ROCQ_TIME.match(line)) and label:
             phases[label] = float(m["secs"])
             say(f"    {label + ':':<54}{with_ratio(phases[label], lrs_s)}"
@@ -454,6 +459,12 @@ def report(cfg, bases, out, relative):
         records = {stage: read_record(cfg, base, stage) for stage in ("lrs", "cert", "check", "rocq")}
         if not any(records.values()):
             continue
+        for stage in ("check", "rocq"):
+            if records[stage] is not None:
+                timings = records[stage]["phases"]
+                for old, current in LEGACY_CHECK_LABELS.items():
+                    if old in timings:
+                        timings.setdefault(current, timings[old])
         lrs_s = records["lrs"]["wall_s"] if records["lrs"] else None
         row = [base, lrs_s]
         for name, stage, phases in REPORT_COLUMNS:
@@ -464,7 +475,7 @@ def report(cfg, bases, out, relative):
                 value = record["wall_s"]
             else:
                 timings = record["phases"]
-                if "vertex equality" in phases and "vertex containment" in timings:
+                if "vertex set certification" in phases and "vertex containment" in timings:
                     # Older records timed T1-T5 and T6 separately.
                     phases = ["vertex containment", *phases]
                 value = sum(timings[p] for p in phases) if all(p in timings for p in phases) else None

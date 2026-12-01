@@ -5,11 +5,11 @@ From Coq Require Import ExtrOCamlInt63 ExtrOCamlPArray.
 From Cert Require Import LowLevelChecker.
 
 (** The OCaml loader returns the nested value consumed by [build_cert]. *)
-Definition vertex_equality_check c : bool :=
-  VtxEquality.check_certificate (build_cert c).
+Definition vertex_set_certification_check c : bool :=
+  VertexSetCertification.check_certificate (build_cert c).
 
-Definition graph_equality_check c : bool :=
-  GraphEquality.check_certificate (build_cert c).
+Definition graph_certification_check c : bool :=
+  GraphCertification.check_certificate (build_cert c).
 
 Definition eccentricity_check c dc :=
   Diameter.eccentricity (build_cert c) dc.
@@ -108,5 +108,5 @@ Extract Constant NativeBig.z_ltb => "Native_z.lt".
 Extract Constant NativeBig.z_leb => "Native_z.leq".
 
 Extraction "ocaml/extracted_checker.ml"
-  vertex_equality_check graph_equality_check
+  vertex_set_certification_check graph_certification_check
   eccentricity_check.

@@ -99,8 +99,8 @@ a tab-separated table from these records, one row per instance with blank
 cells for stages that have not run, and writes it to standard output or to
 `-o FILE`. Its columns are the lrs and certificate-generation wall times, the
 three generation phases, and for each of the two checkers its loading time
-(plus decoding for Rocq), the vertex equality time (T1-T6), the cumulative time
-through graph equality (T1-T7),
+(plus decoding for Rocq), the vertex set certification time (T1-T6), the cumulative time
+through graph certification (T1-T7),
 the verdict, and, for the instances with a distance certificate, the
 certified eccentricity of its source vertex with its time (`ecc`, `ecc_s`).
 With `--relative` every time but the lrs one is divided by the instance's

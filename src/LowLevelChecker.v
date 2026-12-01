@@ -808,7 +808,7 @@ Definition max_distance (dc : DistanceCertificate) :=
 
 End ConditionChecking.
 
-Module VtxEquality.
+Module VertexSetCertification.
 
 Definition well_formedness_check (cert : Certificate) :=
   (areInequalitiesWellFormed cert)
@@ -833,9 +833,9 @@ Definition check_certificate (cert : Certificate) :=
   && (root_check cert)        (* T4 + T5 *)
   && (flag_check cert).       (* T6 *)
 
-End VtxEquality.
+End VertexSetCertification.
 
-Module GraphEquality.
+Module GraphCertification.
 
 Definition well_formedness_check (cert : Certificate) :=
      (isGeomGraphWellFormed cert)
@@ -847,7 +847,7 @@ Definition check_certificate (cert : Certificate) :=
   && (graph_image_check cert)
   && (geom_edge_difference_pairwise_check cert). (* T7 *)
 
-End GraphEquality.
+End GraphCertification.
 
 Module Diameter.
 

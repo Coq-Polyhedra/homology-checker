@@ -14,13 +14,13 @@ let run filename distances =
   let certificate = Loader.load filename in
   let loaded = Unix.gettimeofday () in
   Printf.eprintf "%-24s %.6f s\n%!" "certificate loading" (loaded -. started);
-  let equality =
-    timed_check "vertex equality"
-      Extracted_checker.vertex_equality_check certificate
+  let vertices =
+    timed_check "vertex set certification"
+      Extracted_checker.vertex_set_certification_check certificate
   in
   let graph =
-    timed_check "graph equality"
-      Extracted_checker.graph_equality_check certificate
+    timed_check "graph certification"
+      Extracted_checker.graph_certification_check certificate
   in
   let eccentricity =
     match distances with
@@ -38,7 +38,7 @@ let run filename distances =
            | None -> "none");
         result <> None
   in
-  let accepted = equality && graph && eccentricity in
+  let accepted = vertices && graph && eccentricity in
   if accepted then 0 else 1
 
 let () =
