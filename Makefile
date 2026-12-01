@@ -15,7 +15,6 @@ ROCQ_VOFILES := $(ROCQ_VFILES:.v=.vo)
 .PHONY: all rocq extract test clean distclean
 
 all: rocq extract
-	$(DUNE) build --profile release ocaml/homology_checker.exe
 
 Makefile.coq: _CoqProject
 	$(COQMAKEFILE) -f _CoqProject -o Makefile.coq
@@ -29,6 +28,7 @@ extract: Makefile.coq rocq src/ExtractChecker.v
 		rm -f src/ExtractChecker.vo; \
 		$(MAKE) -f Makefile.coq src/ExtractChecker.vo; \
 	fi
+	$(DUNE) build --profile release ocaml/homology_checker.exe
 
 clean:
 	@if [ -f Makefile.coq ]; then \

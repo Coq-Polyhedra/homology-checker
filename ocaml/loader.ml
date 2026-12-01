@@ -185,24 +185,20 @@ let simplex_graph =
 let geom =
   named "geometric graph"
     (pair big_int_matrix (pair big_int_matrix big_int_matrix))
-let full_dim = named "full-dimensional witness" (pair point (pair z_matrix z_matrix))
-let sparse_entry = named "sparse entry" (pair int63 big_z)
-let sparse_vector = named "sparse vector" (array sparse_entry)
+let sep_normal_sets = named "separator normal sets" (array int_array)
 
 let root =
   named "root witness"
     (pair int63
       (pair int_array
         (pair z_matrix
-          (pair z_matrix (array sparse_vector)))))
+          (pair sep_normal_sets int_array))))
 
 let payload =
   named "certificate payload"
     (pair (array inequality)
       (pair (big_array item)
-        (pair simplex_graph
-          (pair geom
-            (pair full_dim root)))))
+        (pair simplex_graph (pair geom root))))
 
 (* The distance certificate, a separate file: the source vertex and the
    distance of every vertex from it; see [distance_certificate_wire_schema]

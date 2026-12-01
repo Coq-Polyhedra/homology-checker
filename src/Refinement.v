@@ -50,12 +50,11 @@ Record wf_data (c : L.Certificate) : Prop := WfData {
   wf_graph : L.isGraphWellFormed c;
   wf_desc  : L.areDescriptionsWellFormed c;
   wf_map   : L.isMappingWellFormed c;
-  wf_si    : L.isSimplexIndexWellFormed c;
-  wf_ai    : L.isActiveInverseWellFormed c;
-  wf_wit   : L.areWitnessesWellFormed c;
-  wf_sp    : L.areScalarProductsWellFormed c;
-  wf_wt    : L.areWeightsWellFormed c;
-  wf_fd    : L.isFullDimWellFormed c;
+  wf_ri    : L.isRootIndexWellFormed c;
+  wf_perm  : L.isPermWellFormed c;
+  wf_sv    : L.areSepVectorsWellFormed c;
+  wf_sn    : L.areSepNormalSetsWellFormed c;
+  wf_sep   : L.areSepIndicesWellFormed c;
   wf_asu   : L.areActiveSetsUnique c;
   wf_fu    : L.areFacetsUnique c }.
 
@@ -63,21 +62,21 @@ Lemma wfP (c : L.Certificate) : L.VtxContainment.well_formedness_check c -> wf_d
 Proof.
 rewrite /L.VtxContainment.well_formedness_check /L.areVerticesWellFormed /L.areFacetsWellFormed
         /L.isRootWellFormed.
-move=> /andP[/andP[/andP[/andP[/andP[/andP[/andP[hineq /andP[hpts hact]] hg] /andP[hdesc hmapwf]]
-  /andP[/andP[/andP[/andP[hsi hai] hw] hsp] hwt]] hfd] hasu] hfu].
+move=> /andP[/andP[/andP[/andP[/andP[/andP[hineq /andP[hpts hact]] hg] /andP[hdesc hmapwf]]
+  /andP[/andP[/andP[/andP[hri hp] hv] hsn] hidx]] hasu] hfu].
 by split.
 Qed.
 
 Lemma rootP (c : L.Certificate) : L.VtxContainment.root_check c ->
-  [/\ L.scalarProducts_check c, L.inversibility_check c & L.separability_check c].
+  [/\ L.sepVectors_check c, L.sepNormalSets_check c & L.sepIndices_check c].
 Proof. by rewrite /L.VtxContainment.root_check => /andP[/andP[h1 h2] h3]. Qed.
 
 Lemma certP (c : L.Certificate) : L.VtxContainment.check_certificate c ->
   [/\ L.VtxContainment.well_formedness_check c, L.feasibility_check c, L.mapping_check c,
-      L.graph_check c & L.VtxContainment.root_check c /\ L.full_dim_check c].
+      L.graph_check c & L.VtxContainment.root_check c].
 Proof.
 rewrite /L.VtxContainment.check_certificate.
-by move=> /andP[/andP[/andP[/andP[/andP[hwf h1] h2] h3] hr] hfd]; split.
+by move=> /andP[/andP[/andP[/andP[hwf h1] h2] h3] hr]; split.
 Qed.
 
 Lemma geqP (c : L.Certificate) : L.GraphEquality.check_certificate c ->
@@ -133,6 +132,16 @@ Proof.
 have hlen := ineqs_len hineq; move: hineq.
 rewrite /L.areInequalitiesWellFormed; cbv zeta.
 by move=> /andP[/andP[_ /(for_all_composeP _ _ hlen)/(_ i)/hasLengthP h] _].
+Qed.
+
+Lemma checked_dimension_pos (hm : (0 < m)%N) : L.VtxContainment.check_certificate c -> (0 < d)%N.
+Proof.
+move=> /certP[/wfP hwf _ _ _ _].
+have hineq := wf_ineq hwf; pose i : 'I_m := Ordinal hm.
+have n := normal_len hineq i; have mlen := ineqs_len hineq.
+move: hineq; rewrite /L.areInequalitiesWellFormed; cbv zeta.
+move=> /andP[_ /(for_all_composeP _ _ mlen)/(_ i)]; cbv beta => /(existP _ n)[j _].
+exact: leq_ltn_trans (leq0n _) (ltn_ord j).
 Qed.
 
 Lemma hasLength_alen T (a : array T) : L.hasLength (L.dimension c) a -> alen a = d.
@@ -288,28 +297,27 @@ Qed.
    negated, like the polytope's [A]: with [A = -normals] this is what makes the
    high-level T4/T5 inner products equal to the checker's <n_i, W_j>. *)
 Local Notation root := (L.root c).
-Local Notation kstar := (L.simplexIndex root).
+Local Notation kstar := (L.rootIndex root).
 Local Notation fstar := (BigArray.get (L.facets c) kstar).
 Local Notation vstar := (L.mapping fstar).
 Local Notation dstar := (L.description fstar).
-Local Notation astar := (L.activeSet (BigArray.get (L.vertices c) vstar)).
-Local Notation W := (L.witnesses root).
-Local Notation SP := (L.scalarProducts root).
-Local Notation AI := (L.activeInverse root).
+Local Notation PR := (L.perm root).
+Local Notation W := (L.sepVectors root).
+Local Notation SN := (L.sepNormalSets root).
+Local Notation SI := (L.sepIndices root).
 
 Definition specialVertex_of : 'cV[R]_d := point_at vstar.
 
 (* The high-level [mapping] is a function on sets: pick any facet index with
    that description (facets are unique in a well-formed certificate, and the
    checks hold for every index anyway). Off the facets the value must differ
-   from [specialVertex_of] -- otherwise [H.weightsAreStrictlyPositiveVectors]
-   would demand a nonzero weight there -- hence the [+ const_mx 1] shift, a
-   genuine shift as soon as [0 < d]. *)
+   from [specialVertex_of] so that the separability condition applies only
+   to descriptions visited by the checker when [0 < d]. *)
 Definition mapping_of (f : {set 'I_m}) : 'cV[R]_d :=
   if [pick k : 'I_nf | desc_of k == f] is Some k then point_at (L.mapping (facet_of k))
   else specialVertex_of + const_mx 1.
 Definition specialSimplex_of (hm : (0 < m)%N) (i : 'I_d) : 'I_m :=
-  insubd (Ordinal hm) (nat_of_int (aget dstar i)).
+  insubd (Ordinal hm) (nat_of_int (PArray.get dstar (aget PR i))).
 
 (* The high-level flag data is a function on points: pick any vertex index
    carrying the point (certified points are unique in a well-formed
@@ -338,8 +346,6 @@ Lemma col_Wmat (j : 'I_d) :
   col j (\matrix_(i < d, j' < d) bigZ2R R (aget (aget W j') i)) = vec_of_array R d (aget W j).
 Proof. by apply/colP => i; rewrite !mxE. Qed.
 
-Local Notation Wt := (L.weights root).
-
 (* Facets visited by the separability check: not the root facet, mapped to the
    special vertex; [rank k] is the checker's running counter when it visits k. *)
 Definition qual (k : nat) : bool :=
@@ -353,19 +359,21 @@ Proof. by rewrite /rank -addn1 iotaD count_cat /= add0n addn0. Qed.
 Lemma rank_lt_nf (k : nat) : (k < nf)%N -> (rank k < nf)%N.
 Proof. by move=> hk; apply: (leq_ltn_trans (count_size _ _)); rewrite size_iota. Qed.
 
-(* Weights are defined exactly on the facets the checker visits (0 elsewhere),
-   so T5's premises [mapping f = specialVertex] and [f != specialSimplex @: 'I_d]
-   are not needed for T5 itself. *)
-Definition weights_of (f : {set 'I_m}) : 'cV[R]_d :=
-  if [pick k : 'I_nf | (desc_of k == f) && qual k] is Some k
-  then sparse_of R d (PArray.get Wt (int_of_nat (rank k))) else 0.
+Hypothesis dim_pos : (0 < d)%N.
 
-(* The weight consumed at facet [k] exists and is well formed. *)
-Lemma weight_rank_lt (k : 'I_nf) : L.areWeightsWellFormed c -> qual k -> (rank k < alen Wt)%N.
+(* The k-th eligible facet uses the separator index at its running rank.
+   The default inhabits the field on descriptions outside this family. *)
+Definition separation_indices_of (f : {set 'I_m}) : 'I_d :=
+  if [pick k : 'I_nf | (desc_of k == f) && qual k] is Some k then
+    insubd (Ordinal dim_pos) (nat_of_int (PArray.get SI (int_of_nat (rank k))))
+  else Ordinal dim_pos.
+
+Lemma sep_index_rank_lt (k : 'I_nf) :
+  L.areSepIndicesWellFormed c -> qual k -> (rank k < alen SI)%N.
 Proof.
-move=> hwt hq.
-move: hwt; rewrite /L.areWeightsWellFormed; cbv zeta => /andP[]; rewrite eqb_natE bcountiE.
-rewrite -[nat_of_int (length Wt)]/(alen Wt) => /eqP -> _.
+move=> hsep hq.
+move: hsep; rewrite /L.areSepIndicesWellFormed; cbv zeta => /andP[]; rewrite eqb_natE bcountiE.
+rewrite -[nat_of_int (length SI)]/(alen SI) => /eqP -> _.
 have hsplit : forall n, (k <= n)%N ->
     count qual (iota 0 n) = (count qual (iota 0 k) + count qual (iota k (n - k)))%N.
   by move=> n hkn; rewrite -{1}(subnKC hkn) iotaD count_cat add0n.
@@ -374,77 +382,19 @@ rewrite -addn1 leq_add2l -has_count; apply/hasP; exists (val k) => //.
 by rewrite mem_iota leqnn (subnKC (ltnW (ltn_ord k))) ltn_ord.
 Qed.
 
-Lemma weight_wf (k : 'I_nf) : L.areWeightsWellFormed c -> qual k ->
-  L.isSparseVectorWellFormed (L.dimension c) (PArray.get Wt (int_of_nat (rank k))).
+Lemma sep_index_bound (k : 'I_nf) : L.areSepIndicesWellFormed c -> qual k ->
+  (nat_of_int (PArray.get SI (int_of_nat (rank k))) < d)%N.
 Proof.
-move=> hwt hq; have hrank := weight_rank_lt hwt hq.
-move: hwt; rewrite /L.areWeightsWellFormed; cbv zeta.
-by move=> /andP[_ /for_all_alenP/(_ (Ordinal hrank))]; rewrite /aget.
+move=> hsep hq; have hr := sep_index_rank_lt hsep hq.
+move: hsep; rewrite /L.areSepIndicesWellFormed; cbv zeta.
+move=> /andP[_ /for_all_alenP/(_ (Ordinal hr)) hin].
+exact: inRangeP dim_pos hin.
 Qed.
 
-(* Sparse weights: indices in range, coordinates nonnegative, vector nonzero. *)
-Lemma sparse_idx (hd : (0 < d)%N) (w : L.Weight) : L.isSparseVectorWellFormed (L.dimension c) w ->
-  forall p : 'I_(alen w), (nat_of_int (aget w p).1 < d)%N.
-Proof.
-rewrite /L.isSparseVectorWellFormed => /andP[/andP[/for_all_alenP h _] _] p.
-have := h p; case: (aget w p) => [a z] /= h2.
-by have h3 := inRangeP hd h2; exact: h3.
-Qed.
-
-Lemma sparse_of_ge0 (w : L.Weight) :
-  L.for_all (fun '(_, x) => (0 <=? x)%bigZ) w -> lev 0 (sparse_of R d w).
-Proof.
-move/for_all_alenP => h; apply/forallP => j; rewrite !mxE; apply: sumr_ge0 => p _.
-by have := h p; case: (aget w p) => [a z] /=; rewrite ?nbE (bigZ_lebE R) bigZ2R_0.
-Qed.
-
-Lemma sparse_of_neq0 (w : L.Weight) : (0 < alen w)%N ->
-  (forall p : 'I_(alen w), (nat_of_int (aget w p).1 < d)%N) ->
-  L.for_all (fun '(_, x) => (0 <=? x)%bigZ) w -> L.for_all (fun '(_, x) => ~~ (0 =? x)%bigZ) w ->
-  sparse_of R d w <> 0.
-Proof.
-move=> h0 hidx /for_all_alenP hge /for_all_alenP hne heq0.
-pose p0 : 'I_(alen w) := Ordinal h0.
-pose j0 : 'I_d := Ordinal (hidx p0).
-have hterm : forall p : 'I_(alen w), 0 <= bigZ2R R (aget w p).2.
-  by move=> p; have := hge p; case: (aget w p) => [a z] /=; rewrite ?nbE (bigZ_lebE R) bigZ2R_0.
-have := congr1 (fun v : 'cV[R]_d => v j0 0) heq0; rewrite /sparse_of !mxE.
-move/(psumr_eq0P (fun p _ => hterm p)) => /(_ p0 (eqxx _)).
-move: (hne p0); case: (aget w p0) => [a z] /=; rewrite ?nbE (bigZ_eqbE R) bigZ2R_0 => hz hz0.
-by rewrite hz0 eqxx in hz.
-Qed.
-
-(* Full-dimension data: a point [num / D] and [d] directions [dir_i / D] (the
-   checker tests the points [(num + dir_i) / D]), with the certified inverse. *)
-Local Notation fdpt := (L.fullDimPoint (L.full_dim c)).
-Local Notation fddir := (L.fullDimDir (L.full_dim c)).
-Local Notation fdinv := (L.fullDimInverse (L.full_dim c)).
-Local Notation fdden := (bigZ2R R (BigZ.Pos (L.commonDenominator fdpt))).
-
-Definition full_dim_point_of : 'cV[R]_d := point_of R d fdpt.
-Definition full_dim_dir_of : 'M[R]_(d, d) :=
-  \matrix_(k < d, i < d) (bigZ2R R (aget (aget fddir i) k) / fdden).
-Definition full_dim_inv_of : 'M[R]_(d, d) :=
-  \matrix_(k < d, j < d) bigZ2R R (aget (aget fdinv j) k).
-
-Lemma col_full_dim_dir_of (i : 'I_d) :
-  col i full_dim_dir_of = fdden^-1 *: vec_of_array R d (aget fddir i).
-Proof. by apply/colP => k; rewrite !mxE mulrC. Qed.
-
-Lemma col_full_dim_inv_of (j : 'I_d) : col j full_dim_inv_of = vec_of_array R d (aget fdinv j).
-Proof. by apply/colP => k; rewrite !mxE. Qed.
-
-(* [hm : 0 < m] inhabits 'I_m for [specialSimplex_of] (out-of-range entries,
-   excluded by well-formedness, fall back to that inhabitant). *)
 Definition interp_cert (hm : (0 < m)%N) : H.Certificate R d :=
-  @H.Build_Certificate R d hpoly_of points_of
-    full_dim_point_of full_dim_dir_of full_dim_inv_of
-    activeSets_of facets_of mapping_of
-    graph_of                       (* graph *)
-    specialVertex_of (specialSimplex_of hm) witnesses_of weights_of
-    (flag_indices_of hm)
-    flag_vertices_of
-    geom_graph_of.                 (* geom_graph *)
+  @H.Build_Certificate R d hpoly_of points_of activeSets_of facets_of mapping_of
+    graph_of specialVertex_of (specialSimplex_of hm) witnesses_of
+    separation_indices_of (flag_indices_of hm) flag_vertices_of geom_graph_of.
 
 (* -------------------------------------------------------------------------- *)
 (* Index well-formedness, in bridge form                                      *)
@@ -480,32 +430,66 @@ rewrite /L.areDescriptionsWellFormed; cbv zeta.
 by move=> /andP[/andP[/bfor_all_compose_balenP/(_ k) h _] _].
 Qed.
 
-Lemma kstar_ord (hnf : (0 < nf)%N) : L.isSimplexIndexWellFormed c -> (nat_of_int kstar < nf)%N.
+Lemma kstar_ord (hnf : (0 < nf)%N) : L.isRootIndexWellFormed c -> (nat_of_int kstar < nf)%N.
 Proof.
-rewrite /L.isSimplexIndexWellFormed; cbv zeta => h.
+rewrite /L.isRootIndexWellFormed; cbv zeta => h.
 by have h2 := inRangeP hnf h; exact: h2.
 Qed.
 
 Lemma facet_of_kstar (hk : (nat_of_int kstar < nf)%N) : facet_of (Ordinal hk) = fstar.
 Proof. by rewrite /facet_of /baget -[nat_of_ord (Ordinal hk)]/(nat_of_int kstar) nat_of_intK. Qed.
 
-(* The special simplex is the root facet's description. *)
-Lemma specialSimplex_img (hm : (0 < m)%N) (hk : (nat_of_int kstar < nf)%N)
-    (hdesc : L.areDescriptionsWellFormed c) :
-  specialSimplex_of hm @: 'I_d = desc_of (Ordinal hk).
+(* A length-d table containing every index below d is a permutation.
+   Choosing a preimage for each index gives an injection of 'I_d into
+   itself. Its surjectivity also excludes any out-of-range table entry. *)
+Lemma perm_preimage (hp : L.isPermWellFormed c) (j : 'I_d) :
+  exists i : 'I_d, (aget PR i =? int_of_nat j)%uint63.
+Proof.
+move: hp; rewrite /L.isPermWellFormed; cbv zeta.
+move=> /andP[hlen /ifor_all_range0P hall].
+have len : alen PR = d by move: hlen; rewrite eqb_natE => /eqP.
+move: (hall j); rewrite /L.mem => /(existP _ len) [i /Uint63.eqb_correct h].
+by exists i; rewrite -h Uint63.eqb_refl.
+Qed.
+
+Lemma perm_ord (hp : L.isPermWellFormed c) (i : 'I_d) : (nat_of_int (aget PR i) < d)%N.
+Proof.
+pose pre (j : 'I_d) := xchoose (perm_preimage hp j).
+have preK j : aget PR (pre j) = int_of_nat j := Uint63.eqb_correct _ _ (xchooseP (perm_preimage hp j)).
+have inj : injective pre.
+  move=> a b E; apply/val_inj.
+  have := congr1 (fun k : 'I_d => nat_of_int (aget PR k)) E.
+  by rewrite !preK !(int_of_natK_le (ltnW (ltn_ord _))).
+have /codomP[j ->] := injF_onto inj i.
+by rewrite preK (int_of_natK_le (ltnW (ltn_ord j))); exact: ltn_ord.
+Qed.
+
+Lemma specialSimplex_val (hm : (0 < m)%N) (hk : (nat_of_int kstar < nf)%N)
+    (hdesc : L.areDescriptionsWellFormed c) (hp : L.isPermWellFormed c) (i : 'I_d) :
+  (specialSimplex_of hm i : nat) = nat_of_int (PArray.get dstar (aget PR i)).
 Proof.
 have hlen : alen dstar = d by rewrite -(facet_of_kstar hk); exact: desc_len _ hdesc.
 have hrange : forall p : 'I_(alen dstar), (nat_of_int (aget dstar p) < m)%N.
   by have := desc_range hm hdesc (k := Ordinal hk); rewrite (facet_of_kstar hk).
+have idx : (nat_of_int (aget PR i) < alen dstar)%N by rewrite hlen; exact: perm_ord.
+have hidx := hrange (Ordinal idx).
+by rewrite /aget /= nat_of_intK in hidx; rewrite /specialSimplex_of val_insubd hidx.
+Qed.
+
+Lemma specialSimplex_img (hm : (0 < m)%N) (hk : (nat_of_int kstar < nf)%N)
+    (hdesc : L.areDescriptionsWellFormed c) (hp : L.isPermWellFormed c) :
+  specialSimplex_of hm @: 'I_d = desc_of (Ordinal hk).
+Proof.
+have hlen : alen dstar = d by rewrite -(facet_of_kstar hk); exact: desc_len _ hdesc.
 rewrite /desc_of (facet_of_kstar hk).
 apply/setP => x; apply/idP/idP => [/imsetP[i _ ->]|/in_set_of_array[j hj]].
-  have hi : (nat_of_int (aget dstar i) < m)%N := hrange (cast_ord (esym hlen) i).
-  have -> : specialSimplex_of hm i = Ordinal hi.
-    by apply/val_inj; rewrite /specialSimplex_of val_insubd hi.
-  by apply/in_set_of_array; exists (cast_ord (esym hlen) i).
-apply/imsetP; exists (cast_ord hlen j); first by rewrite ?in_setT.
-have hj' : (nat_of_int (aget dstar (cast_ord hlen j)) < m)%N := hrange j.
-by apply/val_inj; rewrite /specialSimplex_of val_insubd hj' /= -hj.
+- have idx : (nat_of_int (aget PR i) < alen dstar)%N by rewrite hlen; exact: perm_ord.
+  apply/in_set_of_array; exists (Ordinal idx).
+  by rewrite (specialSimplex_val hm hk hdesc hp i) /aget /= nat_of_intK.
+- have [i /Uint63.eqb_correct hi] := perm_preimage hp (cast_ord hlen j).
+  apply/imsetP; exists i; first by [].
+  apply/val_inj; change ((x : nat) = (specialSimplex_of hm i : nat)).
+  by rewrite (specialSimplex_val hm hk hdesc hp i) hi -hj.
 Qed.
 
 Lemma graph_len : L.isGraphWellFormed c -> balen (L.graph c) = nf.
@@ -891,71 +875,20 @@ exfalso; move/negP: hnb; apply; apply/in_set_of_array; exists (Ordinal hq).
 by rewrite /aget hqx; exact: hp.
 Qed.
 
-(* -------------------------------------------------------------------------- *)
-(* The scalar-products check, in bridge form (used by T4 and T5)              *)
-(* -------------------------------------------------------------------------- *)
-
-(* The scalar-products table, read through the inverse active map at an index
-   [x] of the special vertex's active set, is the inner product of the normal
-   of inequality [x] with the witnesses. *)
-Lemma sp_AI_entry (x : int) (j : 'I_d) :
-  L.areInequalitiesWellFormed c -> L.isActiveInverseWellFormed c ->
-  L.areWitnessesWellFormed c -> L.areScalarProductsWellFormed c ->
-  L.scalarProducts_check c ->
-  (exists q, (q < alen astar)%N /\ PArray.get astar (int_of_nat q) = x) ->
-  (nat_of_int x < m)%N ->
-  bigZ2R R (PArray.get (PArray.get SP (PArray.get AI x)) (int_of_nat j))
-  = '[vec_of_array R d (L.normal (PArray.get (L.inequalities c) x)), vec_of_array R d (aget W j)].
+(* The checker evaluates each dot product directly from a global inequality
+   index and a separator row. *)
+Lemma scalar_product_sepE (i : 'I_m) (j : 'I_d) :
+  L.areInequalitiesWellFormed c -> L.areSepVectorsWellFormed c ->
+  bigZ2R R (L.scalarProductNormalSep c (int_of_nat i) (int_of_nat j))
+  = '[normal_of i, vec_of_array R d (aget W j)].
 Proof.
-move=> hineq hai hw hsp hspc [q [hq hqx]] hxm.
-(* the inverse active map sends x back to its position q *)
-have hAI : PArray.get AI x = int_of_nat q.
-  move: hai; rewrite /L.isActiveInverseWellFormed; cbv zeta.
-  move=> /andP[_ /for_alli_alenP/(_ (Ordinal hq))]; cbv beta.
-  by rewrite -[aget astar (Ordinal hq)]/(PArray.get astar (int_of_nat q)) hqx => /Uint63.eqb_correct.
-(* the scalar-products table at (q, j) *)
-have hSPlen : alen SP = alen astar.
-  by move: hsp; rewrite /L.areScalarProductsWellFormed; cbv zeta => /andP[]; rewrite eqb_natE => /eqP.
-have hq' : (q < alen SP)%N by rewrite hSPlen.
-have hSProw : alen (aget SP (Ordinal hq')) = d.
-  move: hsp; rewrite /L.areScalarProductsWellFormed; cbv zeta.
-  by move=> /andP[_ /for_all_alenP/(_ (Ordinal hq'))/hasLengthP].
-have hj : (j < alen (aget SP (Ordinal hq')))%N by rewrite hSProw.
-have hspE : bigZ2R R (aget (aget SP (Ordinal hq')) (Ordinal hj))
-  = bigZ2R R (L.array_bigZ_dot (L.normal (PArray.get (L.inequalities c) x)) (PArray.get W (int_of_nat j))).
-  move: hspc; rewrite /L.scalarProducts_check; cbv zeta.
-  move=> /for_alli_matrixP/(_ (Ordinal hq'))/(_ (Ordinal hj)); cbv beta.
-  rewrite ?nbE (bigZ_eqbE R) -[int_of_nat (Ordinal hq')]/(int_of_nat q) -[int_of_nat (Ordinal hj)]/(int_of_nat j).
-  by rewrite hqx => /eqP.
-(* lengths for the dot product *)
-have hlen := ineqs_len hineq.
-have hna : alen (L.normal (PArray.get (L.inequalities c) x)) = d.
-  move: hineq; rewrite /L.areInequalitiesWellFormed; cbv zeta.
-  move=> /andP[/andP[_ /(for_all_composeP _ _ hlen)/(_ (Ordinal hxm)) hB] _]; move: hB.
-  by rewrite /L.hasLength eqb_natE /aget -[nat_of_ord (Ordinal hxm)]/(nat_of_int x) nat_of_intK => /eqP.
-have hWlen : alen W = d.
-  by move: hw; rewrite /L.areWitnessesWellFormed; cbv zeta => /andP[]; rewrite eqb_natE => /eqP.
-have hnw : alen (aget W j) = d.
-  move: hw; rewrite /L.areWitnessesWellFormed; cbv zeta.
-  by move=> /andP[_ /(for_allP _ hWlen)/(_ j)/hasLengthP].
-rewrite hAI -[PArray.get (PArray.get SP (int_of_nat q)) (int_of_nat j)]/(aget (aget SP (Ordinal hq')) (Ordinal hj)).
-by rewrite hspE (array_bigZ_dotE R hna hnw).
-Qed.
-
-(* Same, with an int column index. *)
-Lemma sp_AI_entry_int (x a : int) :
-  L.areInequalitiesWellFormed c -> L.isActiveInverseWellFormed c ->
-  L.areWitnessesWellFormed c -> L.areScalarProductsWellFormed c ->
-  L.scalarProducts_check c ->
-  (exists q, (q < alen astar)%N /\ PArray.get astar (int_of_nat q) = x) ->
-  (nat_of_int x < m)%N -> (nat_of_int a < d)%N ->
-  bigZ2R R (PArray.get (PArray.get SP (PArray.get AI x)) a)
-  = '[vec_of_array R d (L.normal (PArray.get (L.inequalities c) x)),
-      vec_of_array R d (PArray.get W a)].
-Proof.
-move=> hineq hai hw hsp hspc hx hxm ha.
-have := sp_AI_entry (Ordinal ha) hineq hai hw hsp hspc hx hxm.
-by rewrite /aget -[nat_of_ord (Ordinal ha)]/(nat_of_int a) nat_of_intK.
+move=> hineq hw.
+have hW : alen W = d.
+  by move: hw; rewrite /L.areSepVectorsWellFormed; cbv zeta => /andP[]; rewrite eqb_natE => /eqP.
+have hrow : alen (aget W j) = d.
+  move: hw; rewrite /L.areSepVectorsWellFormed; cbv zeta => /andP[_ rows].
+  exact: rows_len hW rows j.
+exact: (array_bigZ_dotE R (normal_len hineq i) hrow).
 Qed.
 
 (* -------------------------------------------------------------------------- *)
@@ -1045,95 +978,47 @@ split.
   have h := ridge_subset hj hri; exact: h.
 Qed.
 
-(* -------------------------------------------------------------------------- *)
-(* T4: inversibility                                                          *)
-(* -------------------------------------------------------------------------- *)
-
-(* T4's instance: [x] is the [i]-th entry of the root facet's description. *)
-Lemma sp_entry (hm : (0 < m)%N) (hnf : (0 < nf)%N) :
-  L.areInequalitiesWellFormed c -> L.areDescriptionsWellFormed c ->
-  L.isSimplexIndexWellFormed c -> L.isActiveInverseWellFormed c ->
-  L.areWitnessesWellFormed c -> L.areScalarProductsWellFormed c ->
-  L.mapping_check c -> L.scalarProducts_check c ->
-  forall i j : 'I_d,
-    bigZ2R R (PArray.get (PArray.get SP (PArray.get AI (PArray.get dstar (int_of_nat i))))
-                         (int_of_nat j))
-    = '[normal_of (specialSimplex_of hm i), vec_of_array R d (aget W j)].
-Proof.
-move=> hineq hdesc hsi hai hw hsp hmap hspc i j.
-set k0 : 'I_nf := Ordinal (kstar_ord hnf hsi).
-have hf0 : facet_of k0 = fstar := facet_of_kstar _.
-have hdlen : alen dstar = d by rewrite -hf0; exact: desc_len.
-have hdi : (i < alen dstar)%N by rewrite hdlen.
-have hdi0 : (i < alen (L.description (facet_of k0)))%N by rewrite hf0.
-have hrange : (nat_of_int (aget dstar i) < m)%N.
-  have := desc_range hm (k := k0) hdesc (Ordinal hdi0).
-  by rewrite -[aget (L.description (facet_of k0)) _]/(PArray.get (L.description (facet_of k0)) (int_of_nat i)) hf0.
-have hval : nat_of_ord (specialSimplex_of hm i) = nat_of_int (aget dstar i).
-  by rewrite /specialSimplex_of; exact: insubdK.
-have hineq_sp : ineq_of (specialSimplex_of hm i) = PArray.get (L.inequalities c) (aget dstar i).
-  by rewrite /ineq_of {1}/aget hval nat_of_intK.
-have hsubset : L.subset Uint63.ltb dstar astar.
-  move: hmap; rewrite /L.mapping_check; cbv zeta => /bfor_all_balenP/(_ k0).
-  by cbv beta; rewrite -/(facet_of k0) hf0.
-have [q [hq hqi]] := subset_arr_all hsubset hdi.
-rewrite (sp_AI_entry j hineq hai hw hsp hspc (ex_intro _ q (conj hq hqi)) hrange).
-by rewrite /normal_of hineq_sp.
-Qed.
-
+(* T4: the separator rows and the permuted root description form a
+   triangular matrix with positive diagonal. *)
 Theorem inversibility_check_correct (hm : (0 < m)%N) (hnf : (0 < nf)%N) :
   L.areInequalitiesWellFormed c -> L.areDescriptionsWellFormed c ->
-  L.isSimplexIndexWellFormed c -> L.isActiveInverseWellFormed c ->
-  L.areWitnessesWellFormed c -> L.areScalarProductsWellFormed c ->
-  L.mapping_check c -> L.scalarProducts_check c -> L.inversibility_check c ->
+  L.isRootIndexWellFormed c -> L.isPermWellFormed c ->
+  L.areSepVectorsWellFormed c -> L.sepVectors_check c ->
   @H.inversibility_check d R (interp_cert hm).
 Proof.
-move=> hineq hdesc hsi hai hw hsp hmap hspc hinv.
-have hE := sp_entry hm hnf hineq hdesc hsi hai hw hsp hmap hspc.
-(* the root facet's description has length d *)
-have hdlen : alen dstar = d.
-  by rewrite -(facet_of_kstar (kstar_ord hnf hsi)); exact: desc_len.
-rewrite /H.inversibility_check /interp_cert /H.specialSimplex /H.witnesses.
-move=> i j; rewrite colA_row col_witnesses_of vdotNl vdotNr opprK.
-(* No [done] on goals mentioning bigZ operations: it would try to reduce them. *)
-have hii : nat_of_int (int_of_nat i) = i.
-  by apply: (int_of_natK_le (i := L.dimension c)); exact: ltnW (ltn_ord i).
-have hjj : nat_of_int (int_of_nat j) = j.
-  by apply: (int_of_natK_le (i := L.dimension c)); exact: ltnW (ltn_ord j).
-have hi' : (i < alen dstar)%N by rewrite hdlen.
-move: hinv; rewrite /L.inversibility_check; cbv zeta => /for_alli_alenP/(_ (Ordinal hi')).
-cbv beta; rewrite -[int_of_nat (Ordinal hi')]/(int_of_nat i).
-move=> /ifor_all_range0P/(_ j); cbv beta; rewrite eqb_natE hii hjj.
-(* Name the checker's table entry and get its value by typing (conversion),
-   not by rewriting: the checker's [get@{Set}] and a [get] spelled in a tactic
-   carry different universe instances and never unify. *)
-set X := PArray.get (PArray.get SP (PArray.get AI (aget dstar (Ordinal hi')))) (int_of_nat j).
-have hX : bigZ2R R X = '[normal_of (specialSimplex_of hm i), vec_of_array R d (aget W j)] := hE i j.
-case: (altP (i =P j)) => [hij|hne].
-  have -> : (i == j :> nat) by rewrite hij.
-  rewrite ?nbE (bigZ_ltbE R) bigZ2R_0 hX => h; left; split=> //; exact: h.
-rewrite val_eqE (negbTE hne) ?nbE (bigZ_eqbE R) bigZ2R_0 eq_sym hX => /eqP h; right; split; last exact: h.
-exact/eqP.
+move=> hineq hdesc hroot hperm hw.
+rewrite /L.sepVectors_check; cbv zeta => /ifor_all_range0P check.
+rewrite /H.inversibility_check /interp_cert /H.specialSimplex /H.witnesses => i.
+have hi : int_of_nat (specialSimplex_of hm i) = PArray.get dstar (aget PR i).
+  by rewrite (specialSimplex_val hm (kstar_ord hnf hroot) hdesc hperm i) nat_of_intK.
+have entry (j : 'I_d) :
+  bigZ2R R (L.scalarProductNormalSep c (PArray.get dstar (aget PR i)) (int_of_nat j))
+  = '[normal_of (specialSimplex_of hm i), vec_of_array R d (aget W j)].
+  by rewrite -hi; apply: scalar_product_sepE.
+have /andP[hdiag htri] := check i; split.
+- rewrite colA_row col_witnesses_of vdotNl vdotNr opprK -entry.
+  by move: hdiag; rewrite ?nbE (bigZ_ltbE R) bigZ2R_0.
+- move=> j ji; rewrite colA_row col_witnesses_of vdotNl vdotNr opprK -entry.
+  have hiK : nat_of_int (int_of_nat i) = i.
+    by apply: (int_of_natK_le (i := L.dimension c)); exact: ltnW (ltn_ord i).
+  have hj : (j < nat_of_int (int_of_nat i))%N by rewrite hiK.
+  have := (elimT (ifor_all_range0P _ _) htri) (Ordinal hj).
+  by cbv beta; rewrite ?nbE (bigZ_eqbE R) bigZ2R_0 => /eqP.
 Qed.
 
-(* -------------------------------------------------------------------------- *)
-(* Support for T5 and the weight positivity: the separability fold            *)
-(* -------------------------------------------------------------------------- *)
-
-(* The check performed on a visited facet [k], with the counter at [r]. *)
-#[local] Definition wcheck (k : nat) (r : int) : bool :=
-  L.for_all (fun i =>
-      L.isSparseVectorPositive (PArray.get Wt r)
-      && (L.sparse_array_bigZ_dot (PArray.get Wt r) (PArray.get SP (PArray.get AI i)) <=? 0)%bigZ)
-    (L.description (BigArray.get (L.facets c) (int_of_nat k))).
+(* For each qualifying facet the counter selects exactly one separator.
+   Every label in the facet must occur in that separator's normal set. *)
+#[local] Definition sep_subset (k : nat) (r : int) : bool :=
+  L.subset Uint63.ltb (L.description (BigArray.get (L.facets c) (int_of_nat k)))
+    (PArray.get SN (PArray.get SI r)).
 
 (* One step of the separability fold, as produced by [ifoldE]. *)
 #[local] Definition sstep5 (acc : bool * int) (k : nat) : bool * int :=
-  if qual k then let '(res, idx) := acc in (res && wcheck k acc.2, (idx + 1)%uint63) else acc.
+  if qual k then let '(res, idx) := acc in (res && sep_subset k idx, (idx + 1)%uint63) else acc.
 
 #[local] Definition INV5 (k : nat) (acc : bool * int) :=
   acc.2 = int_of_nat (rank k) /\
-  (acc.1 -> forall k', (k' < k)%N -> qual k' -> wcheck k' (int_of_nat (rank k'))).
+  (acc.1 -> forall k', (k' < k)%N -> qual k' -> sep_subset k' (int_of_nat (rank k'))).
 
 Lemma sstep5_inv k acc : (k < nf)%N -> INV5 k acc -> INV5 k.+1 (sstep5 acc k).
 Proof.
@@ -1158,82 +1043,73 @@ rewrite addnS -addSn; apply: ih; first by rewrite addSn -addnS.
 by apply: sstep5_inv => //; rewrite (leq_trans _ hkm) // addnS ltnS leq_addr.
 Qed.
 
-Lemma separabilityP : L.separability_check c ->
-  forall k : 'I_nf, qual k -> wcheck k (int_of_nat (rank k)).
+Lemma sepIndicesP : L.sepIndices_check c ->
+  forall k : 'I_nf, qual k -> sep_subset k (int_of_nat (rank k)).
 Proof.
-have -> : L.separability_check c = (foldl sstep5 (true, 0%uint63) (iota 0 nf)).1.
-  by rewrite /L.separability_check; cbv zeta; rewrite bfoldiE; cbv beta.
+have -> : L.sepIndices_check c = (foldl sstep5 (true, 0%uint63) (iota 0 nf)).1.
+  by rewrite /L.sepIndices_check; cbv zeta; rewrite bfoldiE; cbv beta.
 have hinv0 : INV5 0 (true, 0%uint63).
   by split; [rewrite /rank /= int_of_nat0 | move=> _ k'; rewrite ltn0].
 have := foldl_sstep5_inv (m := nf) (k := 0) (acc := (true, 0%uint63)) (leqnn _) hinv0.
 by rewrite add0n => -[_ h1] hok k hq; exact: h1 hok k (ltn_ord k) hq.
 Qed.
 
-(* -------------------------------------------------------------------------- *)
-(* T5: separability                                                           *)
-(* -------------------------------------------------------------------------- *)
 
-Theorem separability_check_correct (hm : (0 < m)%N) :
-  L.areInequalitiesWellFormed c ->
-  L.isActiveInverseWellFormed c -> L.areWitnessesWellFormed c ->
-  L.areScalarProductsWellFormed c -> L.areWeightsWellFormed c ->
-  L.mapping_check c -> L.scalarProducts_check c -> L.separability_check c ->
-  @H.separability_check d R (interp_cert hm).
+Lemma sepNormalSetsP :
+  L.areSepNormalSetsWellFormed c -> L.sepNormalSets_check c ->
+  forall j : 'I_d, forall i : 'I_m, i \in set_of_array m (aget SN j) ->
+    bigZ2R R (L.scalarProductNormalSep c (int_of_nat i) (int_of_nat j)) <= 0.
 Proof.
-move=> hineq hai hw hsp hwt hmap hspc hsep.
+move=> hsn.
+have hlen : alen SN = d.
+  by move: hsn; rewrite /L.areSepNormalSetsWellFormed; cbv zeta => /andP[/andP[]]; rewrite eqb_natE => /eqP.
+rewrite /L.sepNormalSets_check; cbv zeta => /for_alli_alenP check j i /in_set_of_array[p hp].
+have hj : (j < alen SN)%N by rewrite hlen.
+have row := check (Ordinal hj); move/for_all_alenP: row => /(_ p).
+have hpi : aget (aget SN j) p = int_of_nat i by rewrite -hp nat_of_intK.
+by cbv beta; rewrite hpi ?nbE (bigZ_lebE R) bigZ2R_0.
+Qed.
+
+Theorem separability_check_correct (hm : (0 < m)%N) (hnv : (0 < nv)%N)
+    (hnf : (0 < nf)%N) :
+  L.areInequalitiesWellFormed c -> L.arePointsWellFormed c -> L.areActiveSetsWellFormed c ->
+  L.areDescriptionsWellFormed c -> L.isMappingWellFormed c -> L.isRootIndexWellFormed c ->
+  L.isPermWellFormed c -> L.areSepVectorsWellFormed c -> L.areSepNormalSetsWellFormed c ->
+  L.areSepIndicesWellFormed c -> L.areActiveSetsUnique c -> L.feasibility_check c ->
+  L.sepNormalSets_check c -> L.sepIndices_check c -> @H.separability_check d R (interp_cert hm).
+Proof.
+move=> hineq hpts hact hdesc hmap hroot hperm hw hsn hsi hasu hfeas hsets hsep.
+have hk := kstar_ord hnf hroot.
 rewrite /H.separability_check /interp_cert /H.mapping /H.specialVertex
-        /H.specialSimplex /H.witnesses /H.weights.
-move=> f _ _ i hif.
-rewrite /weights_of; case: pickP => [k /andP[/eqP hdk hq]|_]; last first.
-  by rewrite mulmx0 vdot0l lexx.
-set w := PArray.get Wt (int_of_nat (rank k)).
-(* i is an entry of the description of k *)
-move: hif; rewrite -hdk => /in_set_of_array [p hp].
-set x := aget (L.description (facet_of k)) p.
-have hxi : x = int_of_nat i by rewrite -hp nat_of_intK.
-have hxm : (nat_of_int x < m)%N by rewrite /x hp.
-(* the checker's inequality at x *)
-have hle : bigZ2R R (L.sparse_array_bigZ_dot w (PArray.get SP (PArray.get AI x))) <= 0.
-  have := separabilityP hsep hq; rewrite /wcheck => /for_all_alenP/(_ p); cbv beta.
-  by move=> /andP[_]; rewrite ?nbE (bigZ_lebE R) bigZ2R_0.
-(* x is an active index of the special vertex *)
-have hmk : L.mapping (facet_of k) = vstar.
-  by move: hq => /andP[_ hq']; exact: Uint63.eqb_correct.
-have hsubset : L.subset Uint63.ltb (L.description (facet_of k)) astar.
-  move: hmap; rewrite /L.mapping_check; cbv zeta => /bfor_all_balenP/(_ k); cbv beta.
-  by rewrite -/(facet_of k) -[(facet_of k).2]/(L.mapping (facet_of k)) hmk.
-have [q [hq' hqx]] := subset_arr_all hsubset (ltn_ord p).
-(* dimension 0: nothing to prove *)
-have [hd0|hd] := posnP d.
-  rewrite /vdot big1 // => -[r hr] _.
-  suff: (r < 0)%N by rewrite ltn0.
-  by rewrite -hd0.
-(* sparse indices are in range *)
-have hwf : L.isSparseVectorWellFormed (L.dimension c) w := weight_wf hwt hq.
-have hidx := sparse_idx hd hwf.
-(* assemble *)
-rewrite mulNmx vdotNl normalVector_hpoly_of vdotNr opprK vdot_mulmx.
-rewrite (eq_bigr (fun j => sparse_of R d w j 0 * '[vec_of_array R d (aget W j), normal_of i]));
-  last by move=> j _; rewrite col_Wmat.
-rewrite sum_sparse_of.
-rewrite (eq_bigr (fun p' => bigZ2R R (aget w p').2
-                            * '[vec_of_array R d (aget W (Ordinal (hidx p'))), normal_of i]));
-  last by move=> p' _; rewrite (big_ord_eq _ (hidx p')).
-have hterm : forall p' : 'I_(alen w),
-    bigZ2R R (PArray.get (PArray.get SP (PArray.get AI x)) (aget w p').1)
-    = '[vec_of_array R d (aget W (Ordinal (hidx p'))), normal_of i].
-  move=> p'.
-  rewrite (sp_AI_entry_int hineq hai hw hsp hspc (ex_intro _ q (conj hq' hqx)) hxm (hidx p')) vdotC.
-  have -> : aget W (Ordinal (hidx p')) = PArray.get W (aget w p').1.
-    by rewrite {1}/aget -[nat_of_ord (Ordinal (hidx p'))]/(nat_of_int (aget w p').1) nat_of_intK.
-  by rewrite /normal_of /ineq_of /aget -hxi.
-move: hle; rewrite sparse_array_bigZ_dotE => hle.
-have -> : \sum_(p' < alen w) bigZ2R R (aget w p').2
-                              * '[vec_of_array R d (aget W (Ordinal (hidx p'))), normal_of i]
-        = \sum_(p' < alen w) bigZ2R R (aget w p').2
-                              * bigZ2R R (PArray.get (PArray.get SP (PArray.get AI x)) (aget w p').1).
-  by apply: eq_bigr => p' _; rewrite hterm.
-exact: hle.
+        /H.specialSimplex /H.witnesses /H.separation_indices
+        (specialSimplex_img hm hk hdesc hperm) => f.
+rewrite /mapping_of; case: pickP => [k /eqP hdk|_]; last first.
+  move=> heq _; exfalso.
+  have h1 : const_mx 1 = (0 : 'cV[R]_d) by apply: (addrI specialVertex_of); rewrite addr0.
+  by have := congr1 (fun v : 'cV[R]_d => v (Ordinal dim_pos) 0) h1; rewrite !mxE => /eqP; rewrite oner_eq0.
+have hv : (nat_of_int vstar < nv)%N.
+  by have := mapping_ord hnv (Ordinal hk) hmap; rewrite (facet_of_kstar hk).
+rewrite /specialVertex_of (point_at_ord (mapping_ord hnv k hmap)) (point_at_ord hv).
+move/(point_of_vertex_inj hm hineq hpts hact hasu hfeas)/(congr1 val) => /= hmk0.
+have hmk : L.mapping (facet_of k) = vstar := nat_of_int_inj hmk0.
+rewrite -hdk => hne i hif.
+have hq : qual k.
+  rewrite /qual !eqb_natE (int_of_natK_le (ltnW (ltn_ord k))) hmk eqxx andbT.
+  apply: contra hne => /eqP eqk.
+  by apply/eqP; congr desc_of; apply/val_inj; rewrite /= eqk.
+rewrite /separation_indices_of; case: pickP => [k' /andP[/eqP hdk' hq']|/(_ k)]; last by rewrite eqxx hq.
+set raw := PArray.get SI (int_of_nat (rank k')).
+have bj : (nat_of_int raw < d)%N := sep_index_bound hsi hq'.
+pose j := Ordinal bj.
+have -> : insubd (Ordinal dim_pos) (nat_of_int raw) = j by apply/val_inj; rewrite val_insubd bj.
+have ij : int_of_nat j = raw by rewrite /j /= nat_of_intK.
+have sub : desc_of k' \subset set_of_array m (aget SN j).
+  have h := sepIndicesP hsep hq'.
+  apply: subset_arr; rewrite /aget ij; exact: h.
+have iS : i \in set_of_array m (aget SN j) by apply: (subsetP sub); rewrite hdk'.
+rewrite col_witnesses_of normalVector_hpoly_of vdotNl vdotNr opprK vdotC.
+rewrite -(scalar_product_sepE i j hineq hw).
+exact: (@sepNormalSetsP hsn hsets j i iS).
 Qed.
 
 (* -------------------------------------------------------------------------- *)
@@ -1281,115 +1157,15 @@ rewrite -hw in hne *; rewrite in_succ_of; apply/and3P; split.
 Qed.
 
 Lemma specialSimplexInSpecialCone_correct (hm : (0 < m)%N) (hnf : (0 < nf)%N) :
-  L.isSimplexIndexWellFormed c -> L.areDescriptionsWellFormed c -> L.areFacetsUnique c ->
+  L.isRootIndexWellFormed c -> L.areDescriptionsWellFormed c ->
+  L.isPermWellFormed c -> L.areFacetsUnique c ->
   @H.specialSimplexInSpecialCone d R (interp_cert hm).
 Proof.
-move=> hsi hdesc huniq; have hk := kstar_ord hnf hsi.
+move=> hroot hdesc hperm huniq; have hk := kstar_ord hnf hroot.
 rewrite /H.specialSimplexInSpecialCone /interp_cert /H.specialSimplex /H.facets /H.mapping
-  /H.specialVertex (specialSimplex_img hm hk hdesc); split.
+  /H.specialVertex (specialSimplex_img hm hk hdesc hperm); split.
   by apply/imsetP; exists (Ordinal hk); rewrite ?in_setT.
 by rewrite (mapping_of_desc hm _ hdesc huniq) (facet_of_kstar hk).
-Qed.
-
-Lemma weightsAreStrictlyPositiveVectors_correct (hm : (0 < m)%N) (hnv : (0 < nv)%N)
-    (hnf : (0 < nf)%N) (hd : (0 < d)%N) :
-  L.areInequalitiesWellFormed c -> L.arePointsWellFormed c -> L.areActiveSetsWellFormed c ->
-  L.areDescriptionsWellFormed c -> L.isMappingWellFormed c -> L.isSimplexIndexWellFormed c ->
-  L.areWeightsWellFormed c -> L.areActiveSetsUnique c ->
-  L.feasibility_check c -> L.separability_check c ->
-  @H.weightsAreStrictlyPositiveVectors d R (interp_cert hm).
-Proof.
-move=> hineq hpts hact hdesc hmapwf hsi hwt hasu hfeas hsep; have hk := kstar_ord hnf hsi.
-rewrite /H.weightsAreStrictlyPositiveVectors /interp_cert /H.mapping /H.specialVertex
-  /H.specialSimplex /H.weights (specialSimplex_img hm hk hdesc) => f.
-rewrite /mapping_of; case: pickP => [k /eqP hdk|_]; last first.
-  (* not a facet: [mapping_of] returns [specialVertex_of + const_mx 1], which
-     differs from [specialVertex_of] since [0 < d], so the premise is absurd *)
-  move=> heq _; exfalso.
-  have h1 : const_mx 1 = (0 : 'cV[R]_d) by apply: (addrI specialVertex_of); rewrite addr0.
-  by have := congr1 (fun v : 'cV[R]_d => v (Ordinal hd) 0) h1; rewrite !mxE => /eqP; rewrite oner_eq0.
-(* the facet is mapped to the special vertex, as an index *)
-have hv2 : (nat_of_int vstar < nv)%N.
-  by have := mapping_ord hnv (Ordinal hk) hmapwf; rewrite (facet_of_kstar hk).
-rewrite /specialVertex_of (point_at_ord (mapping_ord hnv k hmapwf)) (point_at_ord hv2).
-move/(point_of_vertex_inj hm hineq hpts hact hasu hfeas)/(congr1 val) => /= hmk0.
-have hmk : L.mapping (facet_of k) = vstar := nat_of_int_inj hmk0.
-rewrite -hdk => hne.
-(* hence the checker visited it *)
-have hq : qual k.
-  rewrite /qual !eqb_natE (int_of_natK_le (ltnW (ltn_ord k))) hmk eqxx andbT.
-  apply: contra hne => /eqP hkk.
-  by apply/eqP; congr desc_of; apply/val_inj; rewrite /= hkk.
-rewrite /weights_of; case: pickP => [k' /andP[/eqP hdk' hq']|/(_ k)]; last by rewrite eqxx hq.
-set w := PArray.get Wt (int_of_nat (rank k')).
-have hwf : L.isSparseVectorWellFormed (L.dimension c) w := weight_wf hwt hq'.
-have hpos : L.isSparseVectorPositive w.
-  have hd' : (0 < alen (L.description (facet_of k')))%N by rewrite (desc_len k' hdesc).
-  have := separabilityP hsep hq'; rewrite /wcheck => /for_all_alenP/(_ (Ordinal hd')); cbv beta.
-  by move=> /andP[h _]; exact: h.
-move: hpos; rewrite /L.isSparseVectorPositive => /andP[hlen0 hge].
-move: hlen0; rewrite ltb_natE nat_of_int0 -[nat_of_int (length w)]/(alen w) => hlen0.
-move: (hwf); rewrite /L.isSparseVectorWellFormed => /andP[_ hne0].
-split; first exact: sparse_of_ge0 hge.
-exact: sparse_of_neq0 hlen0 (sparse_idx hd hwf) hge hne0.
-Qed.
-
-(* -------------------------------------------------------------------------- *)
-(* Full dimension                                                             *)
-(* -------------------------------------------------------------------------- *)
-
-Theorem full_dim_check_correct (hm : (0 < m)%N) :
-  L.areInequalitiesWellFormed c -> L.isFullDimWellFormed c -> L.full_dim_check c ->
-  @H.full_dim_check d R (interp_cert hm).
-Proof.
-move=> hineq hfd; rewrite /L.full_dim_check => /andP[hfeas hinv].
-have hlen := ineqs_len hineq; have hnorm := normal_len hineq.
-move: hfd; rewrite /L.isFullDimWellFormed /L.isFullDimPointWellFormed /L.isFullDimDirWellFormed
-  /L.isFullDimInverseWellFormed; cbv zeta.
-move=> /andP[/andP[/andP[hden /hasLength_alen hnum] /andP[/hasLength_alen hdirl hdirs]]
-  /andP[/hasLength_alen hinvl hinvs]].
-have hdirs' := rows_len hdirl hdirs; have hinvs' := rows_len hinvl hinvs.
-have hden' : 0 < fdden := bigN2R_gt0 R hden.
-have hb i : bigZ2R R (L.bound (ineq_of i) * BigZ.Pos (L.commonDenominator fdpt))%bigZ
-            = bound_of i * fdden := bigZ2R_mul R _ _.
-rewrite /H.full_dim_check /interp_cert /H.full_dim_point /H.full_dim_dir /H.full_dim_inv.
-move: hfeas; rewrite /L.full_dim_feasibility_check; cbv zeta => /andP[hf1 hf2]; split; last split.
-- (* the point *)
-  apply/in_hpoly_of => i; have := (for_allP _ hlen hf2) i; cbv beta.
-  have hdot : bigZ2R R (L.array_bigZ_dot (L.normal (ineq_of i)) (L.numerators fdpt))
-              = '[normal_of i, vec_of_array R d (L.numerators fdpt)] := array_bigZ_dotE R (hnorm i) hnum.
-  rewrite ?nbE (bigZ_lebE R) hdot hb /full_dim_point_of vdot_point_of.
-  by rewrite ler_pdivr_mulr.
-- (* the point shifted along each direction *)
-  move=> k; apply/in_hpoly_of => i.
-  have := (for_allP _ hlen ((for_allP _ hdirl hf1) k)) i; cbv beta.
-  have hdot : bigZ2R R (L.array_bigZ_add_dot (L.normal (ineq_of i)) (L.numerators fdpt) (aget fddir k))
-              = '[normal_of i, vec_of_array R d (L.numerators fdpt) + vec_of_array R d (aget fddir k)]
-    := array_bigZ_add_dotE R (hnorm i) hnum (hdirs' k).
-  rewrite ?nbE (bigZ_lebE R) hdot hb col_full_dim_dir_of /full_dim_point_of /point_of -scalerDr vdotZr.
-  by move=> h; rewrite mulrC ler_pdivr_mulr.
-- (* the inverse *)
-  have hdot i j : bigZ2R R (L.array_bigZ_dot (aget fddir i) (aget fdinv j))
-                  = '[vec_of_array R d (aget fddir i), vec_of_array R d (aget fdinv j)]
-    := array_bigZ_dotE R (hdirs' i) (hinvs' j).
-  have hnz i j : ('[col i full_dim_dir_of, col j full_dim_inv_of] == 0)
-                 = (L.array_bigZ_dot (aget fddir i) (aget fdinv j) =? 0)%bigZ.
-    rewrite col_full_dim_dir_of col_full_dim_inv_of vdotZl -hdot mulf_eq0 invr_eq0 (gt_eqF hden') /=.
-    by rewrite ?nbE (bigZ_eqbE R) bigZ2R_0.
-  move=> i j; move/for_alli_matrixP: hinv => hinv.
-  pose i' : 'I_(alen fdinv) := cast_ord (esym hinvl) i.
-  pose j' : 'I_(alen (aget fdinv i')) := cast_ord (esym (hinvs' i)) j.
-  have hi' : nat_of_int (int_of_nat i') = i := int_of_natK_le (ltnW (ltn_ord i')).
-  have hj' : nat_of_int (int_of_nat j') = j := int_of_natK_le (ltnW (ltn_ord j')).
-  have h : (if (int_of_nat i' =? int_of_nat j')%uint63
-            then ~~ (L.array_bigZ_dot (aget fddir i) (aget fdinv j) =? 0)
-            else (L.array_bigZ_dot (aget fddir i) (aget fdinv j) =? 0))%bigZ := hinv i' j'.
-  rewrite eqb_natE hi' hj' -!hnz in h; move: h.
-  case hij: (i == j :> nat).
-  - move/eqP => hne; left; split; last exact: hne.
-    by apply/val_inj/eqP.
-  - move/eqP => h0; right; split; last exact: h0.
-    by move=> heq; rewrite heq eqxx in hij.
 Qed.
 
 (* -------------------------------------------------------------------------- *)
@@ -1536,9 +1312,8 @@ Qed.
 (* -------------------------------------------------------------------------- *)
 
 (* The two flag well-formedness conditions and the flag criterion follow from
-   the vertex-containment and vertex-equality checker bundles; the checker
-   does not enforce the nonemptiness of the active sets, which is taken as a
-   hypothesis. *)
+   the vertex-containment and vertex-equality checks, which also ensure
+   that each active set used by a flag is nonempty. *)
 Theorem vtx_equality_correct (hm : (0 < m)%N) (hnv : (0 < nv)%N) :
   L.VtxContainment.check_certificate c -> L.VtxEquality.check_certificate c ->
   [/\ @H.flagIndicesAreInActiveSets d R (interp_cert hm),
@@ -1594,7 +1369,7 @@ Definition geomGraphIsImageOfGraph_ne (hm : (0 < m)%N) : Prop :=
        /\ @H.mapping R d (interp_cert hm) fw = w).
 
 Lemma geomGraphIsImageOfGraph_correct (hm : (0 < m)%N) (hnv : (0 < nv)%N)
-    (hnf : (0 < nf)%N) (hd : (0 < d)%N) :
+    (hnf : (0 < nf)%N) :
   L.isGraphWellFormed c -> L.areDescriptionsWellFormed c -> L.isMappingWellFormed c ->
   L.areFacetsUnique c ->
   L.bfor_all (L.hasLength (L.dimension c)) (L.graph c) ->
@@ -1622,7 +1397,7 @@ move=> v w; rewrite hGE hGR hMA vtx_geom_graph_of vtx_graph_of => hv hw hvw; spl
   have hrowE : baget (L.graph c) (Ordinal hsF) = BigArray.get (L.graph c) SRC.
     by rewrite /baget nat_of_intK.
   have h0 : (0 < alen (BigArray.get (L.graph c) SRC))%N.
-    by rewrite -hrowE (row_len hgf _ hreg); exact: hd.
+    by rewrite -hrowE (row_len hgf _ hreg); exact: dim_pos.
   have htF0 : (nat_of_int TJI < alen (BigArray.get (L.graph c) SRC))%N
     := geom_tgt_range (j := Ordinal hjt) htgt h0.
   have htji : (nat_of_int TJI < alen (baget (L.graph c) (Ordinal hsF)))%N.
@@ -1827,8 +1602,7 @@ Qed.
 (* The three geometric-graph conditions follow from the two checker bundles;
    the image condition is taken with the premise [v <> w]
    ([geomGraphIsImageOfGraph_ne]). *)
-Theorem graph_equality_correct (hm : (0 < m)%N) (hnv : (0 < nv)%N) (hnf : (0 < nf)%N)
-    (hd : (0 < d)%N) :
+Theorem graph_equality_correct (hm : (0 < m)%N) (hnv : (0 < nv)%N) (hnf : (0 < nf)%N) :
   L.VtxContainment.check_certificate c -> L.GraphEquality.check_certificate c ->
   [/\ @H.geomGraphVerticesArePoints d R (interp_cert hm),
       geomGraphIsImageOfGraph_ne hm &
@@ -1838,7 +1612,7 @@ move=> /certP[/wfP hwf hfeas _ hgraph _] /geqP[[hg hsrc htgt] [himg hpair]].
 move: hgraph; rewrite /L.graph_check; cbv zeta => /andP[hreg _].
 split.
 - exact: (geomGraphVerticesArePoints_correct hm).
-- have h := geomGraphIsImageOfGraph_correct (hm := hm) hnv hnf hd (wf_graph hwf) (wf_desc hwf)
+- have h := geomGraphIsImageOfGraph_correct (hm := hm) hnv hnf (wf_graph hwf) (wf_desc hwf)
               (wf_map hwf) (wf_fu hwf) hreg hg hsrc htgt himg.
   exact: h.
 - have h := geom_edge_difference_pairwise_correct (hm := hm) (wf_ineq hwf) (wf_pts hwf)
@@ -2056,28 +1830,13 @@ split.
   by rewrite (distance_of_vertex hm (wf_ineq hwf) (wf_pts hwf) (wf_act hwf) (wf_asu hwf) hfeas).
 Qed.
 
-Corollary eccentricity_correct (hm : (0 < m)%N) (hnv : (0 < nv)%N) (D : int) :
-  L.VtxContainment.check_certificate c -> L.isGeomGraphWellFormed c ->
-  L.Diameter.eccentricity c dc = Some D ->
-  eccentricity_is geom_graph_of source_of (nat_of_int D).
-Proof.
-move=> hvc hg hecc; have [h1 h2 h3 h4] := diameter_correct hm hnv hvc hg hecc.
-have h := @H.eccentricity_cert d R (interp_cert hm) interp_dist (nat_of_int D)
-            (geom_edges_sym hg) h1 h2 h3 h4.
-exact: h.
-Qed.
-
 End Distance.
 
 (* -------------------------------------------------------------------------- *)
 (* Assembling the vertex-containment checker                                  *)
 (* -------------------------------------------------------------------------- *)
 
-(* The positivity hypotheses [0 < m], [0 < nv], [0 < nf], [0 < d] are the only
-   premises the checker does not provide: its range checks [inRange 0 (n - 1)]
-   are vacuous when n = 0, [0 < m] inhabits 'I_m for the special simplex, and
-   [0 < d] makes [const_mx 1] nonzero. *)
-
+(* Assemble the root checks for a positive-dimensional certificate. *)
 Theorem vtx_containment_correct (hm : (0 < m)%N) (hnv : (0 < nv)%N) (hnf : (0 < nf)%N) :
   L.VtxContainment.check_certificate c ->
   [/\ @H.feasibility_check d R (interp_cert hm),
@@ -2086,41 +1845,36 @@ Theorem vtx_containment_correct (hm : (0 < m)%N) (hnv : (0 < nv)%N) (hnf : (0 < 
       @H.inversibility_check d R (interp_cert hm) &
       @H.separability_check d R (interp_cert hm)].
 Proof.
-move=> /certP[/wfP hwf hfeas hmap hgraph [/rootP[hspc hinv hsep] _]].
+move=> /certP[/wfP hwf hfeas hmap hgraph /rootP[hv hs hi]].
 split.
 - exact: feasibility_check_correct hm (wf_ineq hwf) (wf_pts hwf) (wf_act hwf) hfeas.
 - exact: mapping_check_correct hm hnv (wf_map hwf) hmap.
 - exact: graph_check_correct hm (wf_graph hwf) (wf_desc hwf) (wf_fu hwf) hgraph.
-- exact: inversibility_check_correct hm hnf (wf_ineq hwf) (wf_desc hwf) (wf_si hwf) (wf_ai hwf)
-    (wf_wit hwf) (wf_sp hwf) hmap hspc hinv.
-- exact: separability_check_correct hm (wf_ineq hwf) (wf_ai hwf) (wf_wit hwf) (wf_sp hwf)
-    (wf_wt hwf) hmap hspc hsep.
+- exact: inversibility_check_correct hm hnf (wf_ineq hwf) (wf_desc hwf) (wf_ri hwf)
+    (wf_perm hwf) (wf_sv hwf) hv.
+- exact: separability_check_correct hm hnv hnf (wf_ineq hwf) (wf_pts hwf) (wf_act hwf)
+    (wf_desc hwf) (wf_map hwf) (wf_ri hwf) (wf_perm hwf) (wf_sv hwf)
+    (wf_sn hwf) (wf_sep hwf) (wf_asu hwf) hfeas hs hi.
 Qed.
 
-Theorem well_formedness_check_correct (hm : (0 < m)%N) (hnv : (0 < nv)%N) (hnf : (0 < nf)%N)
-    (hd : (0 < d)%N) :
-  L.VtxContainment.well_formedness_check c -> L.feasibility_check c -> L.separability_check c ->
+Theorem well_formedness_check_correct (hm : (0 < m)%N) (hnv : (0 < nv)%N) (hnf : (0 < nf)%N) :
+  L.VtxContainment.well_formedness_check c ->
   @CC.well_formedness_check_completeness d R (interp_cert hm).
 Proof.
-move=> /wfP hwf hfeas hsep.
-split; first exact: facetsAreDSimplices_correct hm (wf_desc hwf).
+move=> /wfP hwf; split; first exact: facetsAreDSimplices_correct hm (wf_desc hwf).
 split; first exact: mappingHasImageInPoints_correct hm hnv (wf_map hwf).
 split; first exact: graphVerticesAreFacets_correct.
 split; first exact: graphIsUndirected_correct hm (wf_graph hwf).
-split; first exact: specialSimplexInSpecialCone_correct hm hnf (wf_si hwf) (wf_desc hwf) (wf_fu hwf).
-exact: weightsAreStrictlyPositiveVectors_correct hm hnv hnf hd (wf_ineq hwf) (wf_pts hwf)
-  (wf_act hwf) (wf_desc hwf) (wf_map hwf) (wf_si hwf) (wf_wt hwf) (wf_asu hwf) hfeas hsep.
+exact: specialSimplexInSpecialCone_correct hm hnf (wf_ri hwf) (wf_desc hwf)
+         (wf_perm hwf) (wf_fu hwf).
 Qed.
 
-Theorem check_certificate_correct (hm : (0 < m)%N) (hnv : (0 < nv)%N) (hnf : (0 < nf)%N)
-    (hd : (0 < d)%N) :
+Theorem check_certificate_correct (hm : (0 < m)%N) (hnv : (0 < nv)%N) (hnf : (0 < nf)%N) :
   L.VtxContainment.check_certificate c -> @CC.check_certificate_completeness d R (interp_cert hm).
 Proof.
 move=> hchk; have [h1 h2 h3 h4 h5] := vtx_containment_correct hm hnv hnf hchk.
-have [hwf hfeas _ _ [/rootP[_ _ hsep] hfd]] := certP hchk.
-have hdata := wfP hwf.
-have hwf' := well_formedness_check_correct hm hnv hnf hd hwf hfeas hsep.
-by split; [|split; [exact: full_dim_check_correct hm (wf_ineq hdata) (wf_fd hdata) hfd|]].
+have [hwf _ _ _ _] := certP hchk.
+by split; [exact: well_formedness_check_correct hm hnv hnf hwf | ].
 Qed.
 
 End Interp.
@@ -2131,7 +1885,7 @@ End Interp.
 
 (* Imported last: [polyhedron]/[poly_base] introduce notations (['[P]], ...)
    that conflict with the grammar used above (['[u, v]], [||]). *)
-From Polyhedra Require Import polyhedron poly_base.
+From Polyhedra Require Import affine polyhedron poly_base.
 
 Section EndToEnd.
 
@@ -2149,37 +1903,53 @@ Local Notation nf := (balen (L.facets c)).
 Corollary vtx_containment_check_correct (hm : (0 < m)%N) (hnv : (0 < nv)%N)
     (hnf : (0 < nf)%N) (hd : (0 < d)%N) :
   L.VtxContainment.check_certificate c ->
-  @CC.check_certificate_completeness d R (interp_cert R hm).
-Proof. exact: check_certificate_correct hm hnv hnf hd. Qed.
+  @CC.check_certificate_completeness d R (interp_cert R hd hm).
+Proof. exact: check_certificate_correct hd hm hnv hnf. Qed.
 
 Corollary vtx_equality_check_correct (hm : (0 < m)%N) (hnv : (0 < nv)%N)
     (hnf : (0 < nf)%N) (hd : (0 < d)%N) :
   L.VtxContainment.check_certificate c -> L.VtxEquality.check_certificate c ->
-  @CC.check_certificate d R (interp_cert R hm).
+  @CC.check_certificate d R (interp_cert R hd hm).
 Proof.
 move=> hvc hve.
-have [[h1 [h2 [h3 [h4 [h5 h6]]]]] [hfd [hfeas [hmap [hgraph [hinv hsep]]]]]] :=
-  check_certificate_correct R hm hnv hnf hd hvc.
-have [hfia hfvp hflag] := vtx_equality_correct R hm hnv hvc hve.
+have [[h1 [h2 [h3 [h4 h5]]]] [hfeas [hmap [hgraph [hinv hsep]]]]] :=
+  check_certificate_correct R hd hm hnv hnf hvc.
+have [hfia hfvp hflag] := vtx_equality_correct R hd hm hnv hvc hve.
 by split; repeat (split; first assumption); assumption.
 Qed.
 
 Corollary graph_equality_check_correct (hm : (0 < m)%N) (hnv : (0 < nv)%N)
     (hnf : (0 < nf)%N) (hd : (0 < d)%N) :
   L.VtxContainment.check_certificate c -> L.GraphEquality.check_certificate c ->
-  [/\ @H.geomGraphVerticesArePoints d R (interp_cert R hm),
-      geomGraphIsImageOfGraph_ne R hm &
-      @H.geom_edge_difference_pairwise_check d R (interp_cert R hm)].
-Proof. exact: graph_equality_correct hm hnv hnf hd. Qed.
+  [/\ @H.geomGraphVerticesArePoints d R (interp_cert R hd hm),
+      geomGraphIsImageOfGraph_ne R hd hm &
+      @H.geom_edge_difference_pairwise_check d R (interp_cert R hd hm)].
+Proof. exact: graph_equality_correct hd hm hnv hnf. Qed.
+
+Corollary eccentricity_correct (dc : L.DistanceCertificate)
+    (hm : (0 < m)%N) (hnv : (0 < nv)%N) (D : int) :
+  L.VtxContainment.check_certificate c -> L.isGeomGraphWellFormed c ->
+  L.Diameter.eccentricity c dc = Some D ->
+  eccentricity_is (geom_graph_of R c) (source_of R c dc) (nat_of_int D).
+Proof.
+move=> hvc hg hecc.
+have hd := checked_dimension_pos hm hvc.
+have [h1 h2 h3 h4] := diameter_correct R hd hm hnv hvc hg hecc.
+have h := @H.eccentricity_cert d R (interp_cert R hd hm) (interp_dist R c dc)
+          (nat_of_int D) (@geom_edges_sym R c hg) h1 h2 h3 h4.
+exact: h.
+Qed.
 
 Corollary distance_check_correct (hm : (0 < m)%N) (hnv : (0 < nv)%N)
-    (dc : L.DistanceCertificate) (D : int) :
-  L.VtxContainment.check_certificate c -> L.GraphEquality.check_certificate c ->
+    (dc : L.DistanceCertificate) (D : int)
+    (hvc : L.VtxContainment.check_certificate c) :
+  L.GraphEquality.check_certificate c ->
   L.Diameter.eccentricity c dc = Some D ->
-  @H.distance_check d R (interp_cert R hm) (interp_dist R c dc) (nat_of_int D).
+  @H.distance_check d R (interp_cert R (checked_dimension_pos hm hvc) hm)
+    (interp_dist R c dc) (nat_of_int D).
 Proof.
-move=> hvc /geqP[[hg _ _] _] hecc.
-have [h1 h2 h3 h4] := diameter_correct R hm hnv hvc hg hecc.
+move=> /geqP[[hg _ _] _] hecc.
+have [h1 h2 h3 h4] := diameter_correct R (checked_dimension_pos hm hvc) hm hnv hvc hg hecc.
 by repeat (split; first assumption); assumption.
 Qed.
 
@@ -2187,15 +1957,19 @@ Qed.
 (* End to end: the certified points contain every vertex of the polytope      *)
 (* -------------------------------------------------------------------------- *)
 
+(* The containment checker certifies coverage under the full-dimension
+   hypothesis of certificate_completeness. The equality checker below
+   derives full dimension from the vertex flags. *)
 Corollary vertex_containment (hm : (0 < m)%N) (hnv : (0 < nv)%N) (hnf : (0 < nf)%N)
     (hd : (0 < d)%N) :
+  (\pdim '[hpoly_of R c] = d.+1)%PH ->
   L.VtxContainment.check_certificate c ->
   (vertex_set '[hpoly_of R c] `<=` points_of R c /\ compact '[hpoly_of R c])%fset.
 Proof.
-move=> hchk.
+move=> hfull hchk.
 have [/wfP hdata _ _ _ _] := certP hchk.
-apply: (@CC.certificate_completeness d R (interp_cert R hm) hd
-          (normal_of_neq0 (wf_ineq hdata))).
+apply: (@CC.certificate_completeness d R (interp_cert R hd hm) hd
+          (normal_of_neq0 (wf_ineq hdata)) hfull).
 exact: vtx_containment_check_correct hm hnv hnf hd hchk.
 Qed.
 
@@ -2210,7 +1984,7 @@ Corollary vertex_equality (hm : (0 < m)%N) (hnv : (0 < nv)%N) (hnf : (0 < nf)%N)
 Proof.
 move=> hvc hve.
 have [/wfP hdata _ _ _ _] := certP hvc.
-apply: (@CC.certificate_correctness d R (interp_cert R hm) hd
+apply: (@CC.certificate_correctness d R (interp_cert R hd hm) hd
           (normal_of_neq0 (wf_ineq hdata))).
 exact: vtx_equality_check_correct hm hnv hnf hd hvc hve.
 Qed.

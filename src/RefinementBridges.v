@@ -674,11 +674,11 @@ Lemma vdot_point_of d (u : 'cV[R]_d) p :
   = '[u, vec_of_array d (L.numerators p)] / bigZ2R R (BigZ.Pos (L.commonDenominator p)).
 Proof. by rewrite vdotZr mulrC. Qed.
 
-(* Sparse vectors (index, coefficient), as used for the root weights. *)
-Definition sparse_of d (w : L.Weight) : 'cV[R]_d :=
+(* Sparse vectors represented by arrays of index-coefficient pairs. *)
+Definition sparse_of d (w : array (int * bigZ)) : 'cV[R]_d :=
   \col_j \sum_(p < alen w | nat_of_int (aget w p).1 == j) bigZ2R R (aget w p).2.
 
-Lemma sparse_array_bigZ_dotE (w : L.Weight) (b : array bigZ) :
+Lemma sparse_array_bigZ_dotE (w : array (int * bigZ)) (b : array bigZ) :
   bigZ2R R (L.sparse_array_bigZ_dot w b)
   = \sum_(p < alen w) bigZ2R R (aget w p).2 * bigZ2R R (PArray.get b (aget w p).1).
 Proof.
@@ -704,7 +704,7 @@ Lemma big_ord_eq n (F : 'I_n -> R) (k : nat) (hk : (k < n)%N) :
   \sum_(j < n | k == j) F j = F (Ordinal hk).
 Proof. by apply: big_pred1 => j; rewrite /= -val_eqE. Qed.
 
-Lemma sum_sparse_of d (w : L.Weight) (G : 'I_d -> R) :
+Lemma sum_sparse_of d (w : array (int * bigZ)) (G : 'I_d -> R) :
   \sum_(j < d) sparse_of d w j 0 * G j
   = \sum_(p < alen w) bigZ2R R (aget w p).2 * \sum_(j < d | nat_of_int (aget w p).1 == j) G j.
 Proof.
