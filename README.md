@@ -50,11 +50,8 @@ homology_checker.exe CERT.bin [DIST.bin]
 checks the binary certificate `CERT.bin`, and, when the distance
 certificate `DIST.bin` is given, prints the certified eccentricity of its
 source vertex. The same checks run inside Rocq by `vm_compute` through the
-template `src/CheckCert.v.in`. For a full-dimensional input, T1–T5
-certify that the polyhedron is bounded and that every vertex is listed.
-Adding T6 certifies full dimension from the vertex flags and establishes
-vertex equality. The benchmark driver `benchmarks/bench.py` automates both
-routes (see Benchmarks).
+template `src/CheckCert.v.in`. The benchmark driver `benchmarks/bench.py` 
+automates both routes (see Benchmarks).
 
 ## Benchmarks
 
