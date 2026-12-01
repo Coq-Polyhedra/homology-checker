@@ -424,24 +424,22 @@ Definition conesCoverSpace :=
 
 End OddCoveringTheorem.
 
-(* Elementary proof of Appendix B.
+(* Appendix B, in the notation of the paper. A cone of geometric rank k
+   has polyhedral dimension k.+1 in Coq-Polyhedra.
 
-   [pdim_coneOf] identifies the library's polyhedral dimension with one
-   plus the rank of the labeled generators.  [coneOf_coefficientsP] keeps
-   the labels even when several normals have the same value.
+   [generic_segment_to] fixes u and perturbs the special point without
+   changing its covering facets. [finite_cone_crossings] enumerates the
+   times when the affine segment meets a ridge cone.
 
-   For a deficient facet, [degenerate_facet_labels_two] starts from a
-   ridge containing the crossing point.  The feasible coefficients form
-   an interval whose endpoints omit distinct labels.
+   [degenerate_facet_two_ridges] is the lemma on non-full-dimensional
+   cones. Its two ridges are labelled faces of the abstract complex.
+   [covering_between_parameters] gives the constancy of S off the crossings.
+   [covering_at_one_crossing] proves the symmetric-difference identity
+   with the actual ridge set T at one time, including simultaneous hits.
+   [parity_along_generic_segment] applies it in chronological order.
 
-   [choose_generic_face_spans] perturbs the endpoints away from finitely
-   many subspaces.  On the resulting affine segment, a basis coordinate
-   has at most one isolated root.  [full_facet_crossing] counts the roots
-   at which the segment enters or leaves a full-dimensional facet.
-
-   [segment_covering_parity] counts the same facet-ridge incidences in
-   both orders using [exchange_big].  [cover_by_generic_segments] applies
-   this parity to a perturbation of a hypothetical uncovered point. *)
+   [odd_covering_generic] is the paper theorem. [odd_covering_theorem]
+   is its corollary for the finite union of closed cones. *)
 
 Module OddCoveringProof.
 
@@ -893,17 +891,6 @@ apply: (@pivot_two_labels _ _ j mu lam mu_j lam_j mu_pos lam_pos hits).
   by move=> h _; exact: ft.
 Qed.
 
-Lemma degenerate_facet_labels_even (F : {set 'I_m}) :
-  F \in K -> #|F| = d -> (\pdim (coneOf F) <= d)%N ->
-  polyhedron.pointed (coneOf F) -> (forall i, i \in F -> normals i != 0) ->
-  even #|[set i in F | x \in coneOf (F :\ i)]|.
-Proof.
-move=> FK sizeF smallF pt nz; set hits := [set i in F | _].
-case: (eqVneq hits set0) => [->|/set0Pn [j hj]]; first by rewrite cards0.
-move: hj; rewrite /hits inE => /andP[jF xG].
-by rewrite /hits (@degenerate_facet_labels_two F j FK sizeF jF xG smallF pt (nz j jF)).
-Qed.
-
 End ConeDegenerate.
 
 Section GenericSegments.
@@ -1115,283 +1102,7 @@ rewrite /segment_poly_hit; apply: (iffP (@polyhedron.proper0P R d ([segm z & u] 
   by apply/in_segmP; exists t.
 Qed.
 
-Lemma segment_coordinate (z u a : V) t :
-  vdot a (segment_point z u t) = vdot a z + t * vdot a (u - z).
-Proof.
-by rewrite /segment_point (vdotDr a (_ *: z) _) !vdotZr vdotBr mulrBl mul1r mulrBr
-           -addrA [(- _) + _]addrC.
-Qed.
-
-Definition segment_hit_time (z u a : V) (b : R) :=
-  (b - vdot a z) / vdot a (u - z).
-
-Lemma segment_hyperplane_hit (z u a : V) (b t : R) :
-  vdot a (u - z) != 0 ->
-  (vdot a (segment_point z u t) == b) = (t == segment_hit_time z u a b).
-Proof. by move=> nz; rewrite segment_coordinate scalar_affine_hit. Qed.
-
-Lemma finite_segment_hits (I : eqType) (s : seq I) (a : I -> V) (b : I -> R) z u :
-  (forall i, i \in s -> vdot (a i) (u - z) != 0) ->
-  exists times : seq R, forall t,
-    (t \in times) = seq.has (fun i => vdot (a i) (segment_point z u t) == b i) s.
-Proof.
-move=> transv; exists [seq segment_hit_time z u (a i) (b i) | i <- s] => t.
-apply/mapP/hasP.
-- by move=> [i ins ->]; exists i => //; rewrite segment_hyperplane_hit ?transv // eqxx.
-- move=> [i ins]; rewrite segment_hyperplane_hit ?transv // => /eqP E.
-  by exists i.
-Qed.
-
-(* The first family gives the walls; the second contains the spans
-   the segment must miss entirely. Both endpoints may be moved inside
-   prescribed regions described by strict inequalities. *)
-Lemma choose_generic_segment (I J : eqType) (walls : seq I) (a : I -> V)
-    (thin : seq J) (W : J -> {vspace V}) (P Q : V -> Prop) z0 u0 :
-  (forall i, i \in walls -> a i != 0) ->
-  (forall j, j \in thin -> (\dim (W j)).+1 < d)%N ->
-  small_step_stable P -> P z0 -> small_step_stable Q -> Q u0 ->
-  exists z u, P z /\ Q u /\
-    (forall i, i \in walls ->
-      [ /\ vdot (a i) z != 0, vdot (a i) u != 0 & vdot (a i) (u - z) != 0]) /\
-    (forall j, j \in thin -> forall t, segment_point z u t \notin W j).
-Proof.
-move=> nz dimW sP Pz sQ Qu.
-pose off (b : I -> R) (y : V) := forall i, i \in walls -> vdot (a i) y != b i.
-have sOff b : small_step_stable (off b).
-  by apply: small_step_forall => i _; apply: small_step_off_hyperplane.
-pose O := off (fun _ => 0).
-have [u1 [Qu1 Ou1]] := perturb_hyperplanes (fun _ => 0) nz sQ Qu.
-have dimW' j (jt : j \in thin) : (\dim (W j) < d)%N := ltnW (dimW j jt).
-have sQO : small_step_stable (fun x => Q x /\ O x) := small_step_and sQ (sOff _).
-have [u [[Qu' Ou] Uu]] := perturb_affine_subspaces (fun _ => 0) dimW' sQO (conj Qu1 Ou1).
-pose B i := vdot (a i) u.
-have [z1 [Pz1 Oz1]] := perturb_hyperplanes (fun _ => 0) nz sP Pz.
-have sPO : small_step_stable (fun x => P x /\ O x) := small_step_and sP (sOff _).
-have [z2 [[Pz2 Oz2] Bz2]] := perturb_hyperplanes B nz sPO (conj Pz1 Oz1).
-have sPOB := small_step_and sPO (sOff B).
-pose W' j := (W j + <[u]>)%VS.
-have dimW'' j (jt : j \in thin) : (\dim (W' j) < d)%N.
-  apply: leq_ltn_trans _ (dimW j jt).
-  apply: leq_trans (dimv_add_leqif _ _) _.
-  by rewrite dim_vline; case: (u != 0); rewrite ?addn1 ?addn0.
-have [z [[[Pz' Oz] Bz] Uz]] :=
-  perturb_affine_subspaces (fun _ => 0) dimW'' sPOB (conj (conj Pz2 Oz2) Bz2).
-exists z, u; split=> //; split=> //; split.
-- move=> i iw; split; [exact: Oz i iw | exact: Ou i iw | ].
-  by rewrite vdotBr subr_eq0 eq_sym; apply: Bz.
-- move=> j jt t; case: (eqVneq t 1) => [-> | t1].
-  + by rewrite segment_point1; move: (Uu j jt); rewrite subr0.
-  + apply: segment_avoids_low_span t1.
-    by move: (Uz j jt); rewrite subr0.
-Qed.
-
-Lemma choose_generic_face_spans (I : finType) (S : I -> {vspace V})
-    (P Q : V -> Prop) z0 u0 :
-  small_step_stable P -> P z0 -> small_step_stable Q -> Q u0 ->
-  exists z u, P z /\ Q u /\
-    (forall i, (\dim (S i) < d)%N ->
-      [ /\ z \notin S i, u \notin S i & u - z \notin S i]) /\
-    (forall i, ((\dim (S i)).+1 < d)%N ->
-      forall t, segment_point z u t \notin S i).
-Proof.
-move=> sP Pz sQ Qu.
-pose walls := enum [pred i | (\dim (S i) < d)%N].
-pose thin := enum [pred i | ((\dim (S i)).+1 < d)%N].
-pose a i := vpick (S i)^OC%VS.
-have nz i (iw : i \in walls) : a i != 0.
-  by move: iw; rewrite /walls mem_enum inE /a vpick0 -dimv_eq0
-                       dim_orthv -lt0n subn_gt0.
-have low i (it : i \in thin) : ((\dim (S i)).+1 < d)%N.
-  by move: it; rewrite /thin mem_enum inE.
-have [z [u [Pz' [Qu' [W L]]]]] := choose_generic_segment nz low sP Pz sQ Qu.
-exists z, u; split=> //; split=> //; split.
-- move=> i lt; have iw : i \in walls by rewrite /walls mem_enum inE.
-  have off x : vdot (a i) x != 0 -> x \notin S i.
-    move=> dx; apply/negP=> xin; move/eqP: dx; apply.
-    by rewrite vdotC; exact: (orthvP (memv_pick (S i)^OC%VS)) _ xin.
-  by have [wz wu wt] := W i iw; split; apply: off.
-- move=> i lt t; apply: L; by rewrite /thin mem_enum inE.
-Qed.
-
 End GenericSegments.
-
-Section AffineInequalities.
-
-Local Open Scope ring_scope.
-
-Section LowerWall.
-Context {I : finType} {R : realFieldType}.
-Variables (lo : pred I) (r : I -> R) (ok : pred R) (l h : R).
-Hypothesis necessary : forall t i, ok t -> lo i -> r i <= t.
-Hypothesis sufficient : forall s t, s <= t -> ok t ->
-  (forall i, lo i -> r i <= s) -> ok s.
-Hypothesis avoid_h : forall i, lo i -> r i != h.
-Hypothesis simple : forall i j, lo i -> lo j ->
-  l < r i < h -> ok (r i) -> r i = r j -> i = j.
-
-Lemma lower_wall_card t0 : l <= t0 <= h -> ok t0 ->
-  #|[set i | lo i && (l < r i < h) && ok (r i)]| = (~~ ok l) :> nat.
-Proof.
-move=> /andP [l0 h0] ok0.
-case ok_l: (ok l).
-- rewrite /=; apply/eqP; rewrite cards_eq0; apply/eqP/setP=> i.
-  rewrite !inE; apply/negP=> /andP [/andP [li /andP [lr _]] _].
-  by move: lr; rewrite ltNge (necessary l i ok_l li).
-- have bad : ~~ [forall i, lo i ==> (r i <= l)].
-    apply/negP => /forallP hall.
-    have : ok l by apply: sufficient l0 ok0 _ => i li; exact: (implyP (hall i) li).
-    by rewrite ok_l.
-  move/forallPn: bad => [i0 /negP hx].
-  have [/= lo0 b0] : lo i0 /\ ~~ (r i0 <= l) by move: hx; case: (lo i0); case: (r i0 <= l).
-
-  have [k lok maxk] := arg_maxP r lo0.
-  have lk : l < r k by apply: lt_le_trans (maxk i0 lo0); rewrite ltNge.
-  have kt : r k <= t0 := necessary t0 k ok0 lok.
-  have kh : r k < h by rewrite lt_neqAle avoid_h // (le_trans kt h0).
-  have okk : ok (r k) by apply: sufficient kt ok0 _.
-  rewrite /=; apply/eqP/cards1P; exists k; apply/setP=> j.
-  rewrite !inE; apply/idP/idP.
-  + move=> /andP [/andP [loj lrj] okj]; apply/eqP.
-    apply: (simple j k loj lok lrj okj).
-    apply/eqP; rewrite eq_le; apply/andP; split; [exact: maxk j loj | exact: necessary _ k okj lok].
-  + by move/eqP->; rewrite lok lk kh okk.
-Qed.
-End LowerWall.
-
-Section UpperWall.
-Context {I : finType} {R : realFieldType}.
-Variables (up : pred I) (r : I -> R) (ok : pred R) (l h : R).
-Hypothesis necessary : forall t i, ok t -> up i -> t <= r i.
-Hypothesis sufficient : forall s t, t <= s -> ok t ->
-  (forall i, up i -> s <= r i) -> ok s.
-Hypothesis avoid_l : forall i, up i -> r i != l.
-Hypothesis simple : forall i j, up i -> up j ->
-  l < r i < h -> ok (r i) -> r i = r j -> i = j.
-
-Lemma upper_wall_card t0 : l <= t0 <= h -> ok t0 ->
-  #|[set i | up i && (l < r i < h) && ok (r i)]| = (~~ ok h) :> nat.
-Proof.
-move=> /andP [l0 h0] ok0.
-pose r' i := - r i; pose ok' (t : R) := ok (-t).
-have nec t i : ok' t -> up i -> r' i <= t.
-  by move=> ot ui; rewrite /r' ler_oppl; exact: necessary _ i ot ui.
-have suff_up s t : s <= t -> ok' t -> (forall i, up i -> r' i <= s) -> ok' s.
-  move=> st ot lows; apply: (sufficient _ (-t)); rewrite ?ler_opp2 //.
-  by move=> i ui; rewrite ler_oppl; apply: lows.
-have av i : up i -> r' i != -l by rewrite /r' eqr_opp; apply: avoid_l.
-have uniq i j : up i -> up j -> -h < r' i < -l ->
-    ok' (r' i) -> r' i = r' j -> i = j.
-  rewrite /r' /ok' !opprK !ltr_opp2 andbC.
-  by move=> ui uj ij oi /oppr_inj; exact: simple i j ui uj ij oi.
-have hmem : -h <= -t0 <= -l by rewrite !ler_opp2 l0 h0.
-have okm : ok' (-t0) by rewrite /ok' opprK.
-have H := lower_wall_card up r' ok' (-h) (-l) nec suff_up av uniq (-t0) hmem okm.
-rewrite /ok' opprK in H; rewrite -H; apply: eq_card => i.
-by rewrite !inE /r' !ltr_opp2 opprK [(_ < h) && _]andbC.
-Qed.
-End UpperWall.
-
-Section SegmentParity.
-Context {I : finType} {R : realFieldType} (a b : I -> R).
-Definition segment_coord i t := a i + t * b i.
-Definition segment_root i := - a i / b i.
-Definition segment_inside t := [forall i, 0 <= segment_coord i t].
-Definition segment_walls :=
-  [set i | (b i != 0) && (0 < segment_root i < 1) &&
-           segment_inside (segment_root i)].
-
-Lemma segment_rootK i : b i != 0 -> segment_coord i (segment_root i) = 0.
-Proof. by move=> bn; rewrite /segment_coord /segment_root divfK // addrN. Qed.
-
-Lemma segment_lower i t : 0 < b i ->
-  (segment_root i <= t) = (0 <= segment_coord i t).
-Proof.
-by move=> bp; rewrite /segment_root /segment_coord ler_pdivr_mulr // -(ler_add2l (a i) (- a i) (t * b i)) addrN.
-Qed.
-
-Lemma segment_upper i t : b i < 0 ->
-  (t <= segment_root i) = (0 <= segment_coord i t).
-Proof.
-by move=> bn; rewrite /segment_root /segment_coord ler_ndivl_mulr // -(ler_add2l (a i) (- a i) (t * b i)) addrN.
-Qed.
-
-Hypothesis endpoints :
-  forall i, (segment_coord i 0 != 0) && (segment_coord i 1 != 0).
-Hypothesis transverse :
-  forall t i j, 0 < t < 1 -> segment_inside t ->
-  segment_coord i t = 0 -> segment_coord j t = 0 -> i = j.
-
-Lemma segment_facet_parity :
-  odd #|segment_walls| = segment_inside 0 (+) segment_inside 1.
-Proof.
-pose L := [set i | (0 < b i) && (0 < segment_root i < 1) &&
-                  segment_inside (segment_root i)].
-pose U := [set i | (b i < 0) && (0 < segment_root i < 1) &&
-                  segment_inside (segment_root i)].
-have cards : #|segment_walls| = (#|L| + #|U|)%N.
-  have defE : segment_walls = L :|: U.
-    apply/setP=> i; rewrite !inE.
-    by case: (ltrgt0P (b i)) => //= _; rewrite ?orbF.
-
-  have LU : L :&: U = set0.
-    apply/setP=> i; rewrite !inE; apply/negP=> /andP [/andP [/andP [bp _] _] /andP [/andP [bn _] _]].
-    by move: bn; rewrite ltNge ltW.
-  by rewrite defE cardsU LU cards0 subn0.
-have source (t : R) : 0 <= t <= 1 -> segment_inside t ->
-    odd #|segment_walls| = segment_inside 0 (+) segment_inside 1.
-  move=> t01 ok.
-  have unique i j : b i != 0 -> b j != 0 -> 0 < segment_root i < 1 ->
-      segment_inside (segment_root i) -> segment_root i = segment_root j -> i = j.
-    move=> bi bj r01 inside rij; apply: (transverse _ i j r01 inside).
-    - exact: segment_rootK.
-    - by rewrite rij; apply: segment_rootK.
-  have avoid i u : b i != 0 -> segment_coord i u != 0 -> segment_root i != u.
-    by move=> bi; apply: contra => /eqP <-; rewrite segment_rootK // eqxx.
-  have nL u i : segment_inside u -> 0 < b i -> segment_root i <= u.
-    by move=> /forallP ok_u bp; rewrite segment_lower.
-  have sL s u : s <= u -> segment_inside u ->
-      (forall i, 0 < b i -> segment_root i <= s) -> segment_inside s.
-    move=> su /forallP h low; apply/forallP=> i.
-    case: (ltP 0 (b i)) => [bp|bn]; first by rewrite -segment_lower //; apply: low.
-    apply: le_trans (h i) _; rewrite /segment_coord ler_add2l.
-    exact (@ler_wnmul2r R (b i) bn u s su).
-  have hL i : 0 < b i -> segment_root i != 1.
-    by move=> bp; apply: (avoid i 1 (lt0r_neq0 bp)); case/andP: (endpoints i).
-  have uL i j : 0 < b i -> 0 < b j -> 0 < segment_root i < 1 ->
-      segment_inside (segment_root i) -> segment_root i = segment_root j -> i = j.
-    by move=> bp bq; apply: unique; apply: lt0r_neq0.
-  have lc := lower_wall_card (fun i => 0 < b i) segment_root segment_inside
-                             0 1 nL sL hL uL t t01 ok.
-  have nU u i : segment_inside u -> b i < 0 -> u <= segment_root i.
-    by move=> /forallP ok_u bn; rewrite segment_upper.
-  have sU s u : u <= s -> segment_inside u ->
-      (forall i, b i < 0 -> s <= segment_root i) -> segment_inside s.
-    move=> us /forallP h high; apply/forallP=> i.
-    case: (ltP (b i) 0) => [bn|bp]; first by rewrite -segment_upper //; apply: high.
-    apply: le_trans (h i) _; rewrite /segment_coord ler_add2l.
-    exact (@ler_wpmul2r R (b i) bp u s us).
-  have hU i : b i < 0 -> segment_root i != 0.
-    by move=> bn; apply: (avoid i 0 (ltr0_neq0 bn)); case/andP: (endpoints i).
-  have uU i j : b i < 0 -> b j < 0 -> 0 < segment_root i < 1 ->
-      segment_inside (segment_root i) -> segment_root i = segment_root j -> i = j.
-    by move=> bn bm; apply: unique; apply: ltr0_neq0.
-  have uc := upper_wall_card (fun i => b i < 0) segment_root segment_inside
-                             0 1 nU sU hU uU t t01 ok.
-  by rewrite cards lc uc oddD; case: (segment_inside 0); case: (segment_inside 1).
-case left: (segment_inside 0).
-  by rewrite -left; apply: (source 0) => //; rewrite lexx ler01.
-case right: (segment_inside 1).
-  by rewrite -left -right; apply: (source 1) => //; rewrite lexx ler01.
-case empty: (segment_walls == set0).
-  by rewrite (eqP empty) cards0.
-have /set0Pn [i iE] : segment_walls != set0 by rewrite empty.
-move: iE; rewrite inE => /andP [/andP [_ /andP [ri ir]] oi].
-have ri01 : 0 <= segment_root i <= 1 by rewrite (ltW ri) (ltW ir).
-by move: (source _ ri01 oi); rewrite left right.
-Qed.
-End SegmentParity.
-
-End AffineInequalities.
 
 Section FacetCoordinates.
 
@@ -1504,222 +1215,6 @@ split.
 Qed.
 End FacetCoordinates.
 
-Section FullCrossing.
-
-Local Open Scope ring_scope.
-Local Open Scope polyh_scope.
-Local Set Implicit Arguments.
-Local Unset Strict Implicit.
-Local Unset Printing Implicit Defensive.
-
-Context {m d : nat} {R : realFieldType} (normals : 'I_m -> 'cV[R]_d).
-Local Notation C := (coneOf m d R normals).
-Local Notation S F := (span (face_generators normals F)).
-Local Notation c := (face_coord normals).
-Variables (z u : 'cV[R]_d).
-Hypothesis off : forall G, (\dim (S G) < d)%N ->
-  [ /\ z \notin S G, u \notin S G & u - z \notin S G].
-Hypothesis thin : forall G, ((\dim (S G)).+1 < d)%N ->
-  forall t, segment_point z u t \notin S G.
-
-Lemma full_facet_crossing (F : {set 'I_m}) :
-  #|F| = d -> \pdim (C F) = d.+1 ->
-  (z \in C F) (+) (u \in C F) =
-  odd #|[set i in F | segment_poly_hit z u (C (F :\ i))]|.
-Proof.
-move=> cardF fullF.
-pose e := @enum_val _ (mem F).
-pose a (j : 'I_#|F|) := c F (e j) z.
-pose b (j : 'I_#|F|) := c F (e j) u - a j.
-pose path := segment_point z u.
-have allF x : x \in S F by rewrite full_face_span // memvf.
-have sc j t : segment_coord a b j t = c F (e j) (path t).
-  by rewrite /path face_coord_segment.
-have inside t : segment_inside a b t = (path t \in C F).
-  rewrite in_full_faceE //; apply/forallP/forallP=> h j.
-  - by rewrite -sc; exact: h.
-  - by rewrite sc; exact: h.
-have nz x j : x \notin S (F :\ e j) -> c F (e j) x != 0.
-  move=> out; apply/eqP=> cj; move/negP: out; apply.
-  apply: span_of_zero_coords (allF x) _ => i hi.
-  by rewrite in_setD1 hi andbT negbK => /eqP ->.
-have ends j : (segment_coord a b j 0 != 0) && (segment_coord a b j 1 != 0).
-  have small : (\dim (S (F :\ e j)) < d)%N.
-    by move: (dim_span_delete normals (enum_valP j)); rewrite cardF.
-  have [zo uo _] := off small.
-  by rewrite !sc /path segment_point0 segment_point1 (nz _ j zo) (nz _ j uo).
-have one t i j : 0 < t < 1 -> segment_inside a b t ->
-  segment_coord a b i t = 0 -> segment_coord a b j t = 0 -> i = j.
-  move=> _ _; rewrite !sc => zi zj.
-  case: (eqVneq (e i) (e j)) => [/enum_val_inj //|ij].
-  have iF := enum_valP i; have jF := enum_valP j.
-  pose G := (F :\ e i) :\ e j.
-  have jD : e j \in F :\ e i by rewrite in_setD1 eq_sym ij jF.
-  have cardG : #|G|.+2 = d.
-    by rewrite -cardF (cardsD1 (e i) F) iF (cardsD1 (e j) (F :\ e i)) jD.
-  have dimG : ((\dim (S G)).+1 < d)%N.
-    have := dim_span (face_generators normals G); rewrite size_tuple => dG.
-    have h : ((\dim (S G)).+1 < #|G|.+2)%N by rewrite !ltnS.
-    by rewrite cardG in h.
-  exfalso; move/negP: (thin dimG t); apply.
-  apply: span_of_zero_coords (allF (path t)) _ => k kF.
-  rewrite /G !in_setD1 kF andbT negb_and !negbK.
-  by case/orP => /eqP ->.
-have wall j : (j \in segment_walls a b) =
-    segment_poly_hit z u (C (F :\ e j)).
-  rewrite inE; apply/idP/idP.
-  - move=> /andP [/andP [bj /andP [rt tr]] wi].
-    apply/segment_poly_hitP; exists (segment_root a b j); first by rewrite (ltW rt) (ltW tr).
-    apply/(in_deleted_faceP _ cardF fullF (enum_valP j)); split.
-    + by rewrite -inside.
-    + by rewrite -sc; apply: segment_rootK.
-  - move/segment_poly_hitP=> [t /andP [t0 t1] hit].
-    move/(in_deleted_faceP _ cardF fullF (enum_valP j)): hit => [xc cz].
-    rewrite -sc in cz.
-    have [anz anz1] := andP (ends j).
-    have bj : b j != 0.
-      apply/eqP=> bz; move/eqP: anz; apply.
-      by move: cz; rewrite /segment_coord bz !mulr0.
-    have tt0 : t != 0 by apply/eqP=> tE; rewrite tE in cz; exact: (negP anz (introT eqP cz)).
-    have tt1 : t != 1 by apply/eqP=> tE; rewrite tE in cz; exact: (negP anz1 (introT eqP cz)).
-    have tr : t = segment_root a b j.
-      apply/eqP; rewrite /segment_root -[(- a j)]add0r -scalar_affine_hit //.
-      exact/eqP.
-    by rewrite bj -tr inside xc !lt_neqAle [0 == t]eq_sym tt0 tt1 t0 t1.
-have imageE : e @: (segment_walls a b) =
-      [set i in F | segment_poly_hit z u (C (F :\ i))].
-  apply/setP=> i; rewrite !inE; apply/imsetP/andP.
-  - move=> [j jw ->]; split; first exact: enum_valP.
-    by rewrite -wall.
-  - move=> [iF ih]; exists (enum_rank_in iF i).
-    + by rewrite wall /e enum_rankK_in.
-    + by rewrite /e enum_rankK_in.
-rewrite -imageE card_imset //; last exact: enum_val_inj.
-by rewrite (segment_facet_parity a b ends one) !inside /path segment_point0 segment_point1.
-Qed.
-End FullCrossing.
-
-Section PerturbedEndpoints.
-
-Local Open Scope ring_scope.
-Local Open Scope polyh_scope.
-
-Local Set Implicit Arguments.
-Local Unset Strict Implicit.
-Local Unset Printing Implicit Defensive.
-
-Section GenericCover.
-Context {m d : nat} {R : realFieldType} (normals : 'I_m -> 'cV[R]_d).
-Variable K : simplicialComplex [finType of 'I_m].
-Local Notation V := 'cV[R]_d.
-Local Notation C := (coneOf m d R normals).
-Local Notation S F := (span (face_generators normals F)).
-Local Notation Generic := (isKGeneric m d R normals K).
-
-Lemma generic_off_face_spans (x : V) :
-  (forall F, (\dim (S F) < d)%N -> x \notin S F) -> Generic d.+1 x.
-Proof.
-move=> off F _; rewrite pdim_coneOf ltnS => /off H.
-by apply/negP=> /coneOf_span xin; move/negP: H; apply.
-Qed.
-
-Lemma segment_generic_off_thin_spans (z u : V) :
-  (forall F, ((\dim (S F)).+1 < d)%N -> forall t, segment_point z u t \notin S F) ->
-  forall t, Generic d (segment_point z u t).
-Proof.
-move=> off t F _; rewrite pdim_coneOf=> dimF.
-by apply/negP=> /coneOf_span xin; move/negP: (off F dimF t); apply.
-Qed.
-
-(* Once a segment meets one subface of a deficient facet, every
-   other subface it meets is met at exactly the same parameter. *)
-Lemma degenerate_subface_hitE (z u : V) (F : {set 'I_m}) (t : R) :
-  u - z \notin S F -> 0 <= t <= 1 -> segment_point z u t \in C F ->
-  forall G : {set 'I_m}, G \subset F ->
-    segment_poly_hit z u (C G) = (segment_point z u t \in C G).
-Proof.
-move=> dirF t01 tF G GF; apply/idP/idP.
-- move/segment_poly_hitP=> [s _ sG].
-  have sF := (poly_leP (coneOfS m d R normals G F GF)) _ sG.
-  have st := segment_subspace_hit_unique dirF (coneOf_span sF) (coneOf_span tF).
-  by rewrite -st.
-- by move=> tG; apply/segment_poly_hitP; exists t.
-Qed.
-
-Lemma degenerate_segment_labels_even (F : {set 'I_m}) (z u : V) :
-  u - z \notin S F ->
-  (forall t, Generic d (segment_point z u t)) ->
-  (forall x, Generic d x -> even #|[set i in F | x \in C (F :\ i)]|) ->
-  even #|[set i in F | segment_poly_hit z u (C (F :\ i))]|.
-Proof.
-move=> transverse generic local_even.
-case meetF: (segment_poly_hit z u (C F)).
-- have /segment_poly_hitP [t t01 tF] : segment_poly_hit z u (C F) by rewrite meetF.
-  have hitE := degenerate_subface_hitE transverse t01 tF.
-  have -> : [set i in F | segment_poly_hit z u (C (F :\ i))] =
-            [set i in F | segment_point z u t \in C (F :\ i)].
-    by apply/setP=> i; rewrite !inE (hitE _ (subsetDl _ _)).
-  exact: local_even _ (generic t).
-- have -> : [set i in F | segment_poly_hit z u (C (F :\ i))] = set0.
-    apply/setP=> i; rewrite !inE; apply/negP=> /andP[_ /segment_poly_hitP [t t01 tG]].
-    have htF : segment_point z u t \in C F.
-      exact: (poly_leP (coneOfS m d R normals _ _ (subsetDl F [set i]))) _ tG.
-    have ht : segment_poly_hit z u (C F) by apply/segment_poly_hitP; exists t.
-    by rewrite meetF in ht.
-  by rewrite cards0.
-Qed.
-
-Lemma cover_by_generic_segments :
-  (forall z, Generic d.+1 z -> exists P : V -> Prop,
-    small_step_stable P /\ P z /\
-    forall y, P y -> forall F, F \in facetsOf K -> (y \in C F) = (z \in C F)) ->
-  (forall z u : V,
-    (forall F, (\dim (S F) < d)%N ->
-      [ /\ z \notin S F, u \notin S F & u - z \notin S F]) ->
-    (forall F, ((\dim (S F)).+1 < d)%N ->
-      forall t, segment_point z u t \notin S F) ->
-    odd #|[set F in facetsOf K | z \in C F]| =
-    odd #|[set F in facetsOf K | u \in C F]|) ->
-  existsSpecialPoint m d R normals K -> conesCoverSpace m d R normals K.
-Proof.
-move=> cell transport [z0 [generic_z odd_z]] u0.
-case: (boolP [exists F in facetsOf K, u0 \in C F]) => [/exists_inP [F FK uF] | outside].
-  by exists F.
-have [P [sP [Pz same]]] := cell z0 generic_z.
-pose Q (x : V) := forall F, F \in enum (facetsOf K) -> x \notin C F.
-have sQ : small_step_stable Q.
-  by apply: small_step_forall => F _; apply: small_step_outside_poly.
-have Qu0 : Q u0.
-  move=> F; rewrite mem_enum=> FK; apply/negP=> uF; move/negP: outside; apply.
-  by apply/exists_inP; exists F.
-have [z [u [Pz' [Qu [hi lo]]]]] :=
-  choose_generic_face_spans (fun F => S F) sP Pz sQ Qu0.
-have at_z : [set F in facetsOf K | z \in C F] = [set F in facetsOf K | z0 \in C F].
-  apply/setP=> F; rewrite !inE -!in_facetsOfE; case hF: (F \in facetsOf K)=> //=.
-  exact: same _ Pz' F hF.
-have at_u : [set F in facetsOf K | u \in C F] = set0.
-  apply/setP=> F; rewrite !inE -!in_facetsOfE; case hF: (F \in facetsOf K)=> //=.
-  have FK : F \in enum (facetsOf K) by rewrite mem_enum.
-  exact: negbTE (Qu F FK).
-by move: (transport z u hi lo); rewrite at_z at_u cards0 /= odd_z.
-Qed.
-
-End GenericCover.
-
-Lemma odd_covering_zero_dim {m : nat} {R : realFieldType}
-    (normals : 'I_m -> 'cV[R]_0) (K : simplicialComplex [finType of 'I_m]) :
-  existsSpecialPoint m 0 R normals K -> conesCoverSpace m 0 R normals K.
-Proof.
-move=> [z [_ hodd]] x.
-have nz : [set F in facetsOf K | z \in coneOf m 0 R normals F] != set0.
-  by apply/eqP=> E; move: hodd; rewrite E cards0.
-move/set0Pn: nz => [F]; rewrite inE => /andP[FK zF]; exists F; split=> //.
-have -> : x = z by apply/matrixP=> i j; case: (valP i); rewrite ltn0.
-exact: zF.
-Qed.
-
-End PerturbedEndpoints.
-
 Section RidgeLabels.
 
 Local Set Implicit Arguments.
@@ -1763,6 +1258,493 @@ by move: ijF; rewrite -E in_setD1 eqxx.
 Qed.
 End RidgeLabels.
 
+Section DegenerateRidges.
+
+Local Open Scope polyh_scope.
+Local Open Scope ring_scope.
+Local Set Implicit Arguments.
+Local Unset Strict Implicit.
+Local Unset Printing Implicit Defensive.
+
+Context {m d : nat} {R : realFieldType} (normals : 'I_m -> 'cV[R]_d).
+Local Notation C := (coneOf m d R normals).
+
+(* Conical Carathéodory, in the single elimination step needed here. *)
+Lemma conic_dependence_delete (F : {set 'I_m}) (x : 'cV[R]_d)
+    (w r : 'I_m -> R) i :
+  (forall j, j \in F -> 0 <= w j) ->
+  x = \sum_(j in F) w j *: normals j ->
+  \sum_(j in F) r j *: normals j = 0 ->
+  i \in F -> 0 < r i ->
+  exists2 k, k \in F & x \in C (F :\ k).
+Proof.
+move=> w0 xw rel iF ri.
+pose pos := [pred j | (j \in F) && (0 < r j)].
+pose ratio j := w j / r j.
+have pi : pos i by rewrite /pos /= iF ri.
+have [k pk min_k] := arg_minP ratio pi.
+have /andP[kF rk] := pk.
+have ratio0 : 0 <= ratio k := divr_ge0 (w0 k kF) (ltW rk).
+exists k => //; apply: (@cone_delete_zero m d R normals F k
+                          (fun j => w j - ratio k * r j) x kF).
+- by rewrite /ratio mulfVK // ?subrr // gt_eqF.
+- move=> j jF; rewrite subr_ge0; case: (ltrP 0 (r j)) => [rj|rj].
+  + have pj : pos j by rewrite /pos /= jF rj.
+    by move: (min_k j pj); rewrite /ratio ler_pdivl_mulr.
+  + exact: le_trans (mulr_ge0_le0 ratio0 rj) (w0 _ jF).
+- under eq_bigr do rewrite scalerBl -scalerA.
+  by rewrite sumrB -scaler_sumr rel scaler0 subr0.
+Qed.
+
+Lemma dependent_cone_on_deletion (F : {set 'I_m}) x :
+  ~~ free (face_generators normals F) -> x \in C F ->
+  exists2 k, k \in F & x \in C (F :\ k).
+Proof.
+move=> dep /(coneOf_coefficientsP m d R normals F x) [w [w0 xw]].
+case: (boolP [exists k in F, x \in C (F :\ k)]) => [/exists_inP // | none].
+exfalso; move/negP: dep; apply; apply/freeP=> c rel j.
+apply/eqP; case c0 : (c j == 0) => //.
+pose i := @enum_val _ (mem F) j.
+have iF : i \in F := enum_valP j.
+pose r k := c (enum_rank_in iF k).
+have ri : r i = c j by rewrite /r /i enum_valK_in.
+have relF : \sum_(k in F) r k *: normals k = 0.
+  rewrite big_enum_val /r; under eq_bigr do rewrite enum_valK_in -face_generatorsE.
+  exact: rel.
+have rpos (l : 'I_m -> R) : \sum_(k in F) l k *: normals k = 0 -> 0 < l i -> False.
+  move=> l0 li.
+  have [k kF hit] := conic_dependence_delete w0 xw l0 iF li.
+  by move/negP: none; apply; apply/exists_inP; exists k.
+case: (ltrP 0 (c j)) => [posj|negj].
+- by exfalso; apply: (rpos r relF); rewrite ri.
+- exfalso; apply: (rpos (fun k => - r k)).
+  + under eq_bigr do rewrite scaleNr.
+    by rewrite sumrN relF oppr0.
+  + by rewrite oppr_gt0 ri lt_neqAle c0 negj.
+Qed.
+
+Variable K : simplicialComplex [finType of 'I_m].
+
+Lemma degenerate_facet_two_ridges (F : {set 'I_m}) (x : 'cV[R]_d) :
+  (0 < d)%N -> isAsc K -> dim K = d -> normalsAreNonZero m d R normals ->
+  F \in facetsOf K -> (\pdim (C F) <= d)%N -> polyhedron.pointed (C F) ->
+  isKGeneric m d R normals K d x -> x \in C F ->
+  #|[set G in [set G in ridgesOf K | x \in C G] | G \subset F]| = 2%N.
+Proof.
+move=> d0 asc dimK nz facetF smallF pointedF gx xF.
+have /in_facetsOfP [FK cardF] := facetF; rewrite /sdim dimK in cardF.
+have dep : ~~ free (face_generators normals F).
+  rewrite /free size_tuple; apply/eqP=> eqr.
+  have eqd := etrans eqr cardF.
+  by move: smallF; rewrite pdim_coneOf eqd ltnn.
+have [j jF xG] := dependent_cone_on_deletion dep xF.
+rewrite (ridge_hit_card _ d0 asc dimK facetF).
+apply: (@degenerate_facet_labels_two m d R normals K x asc gx F j FK cardF
+          jF xG smallF pointedF).
+exact/eqP/nz.
+Qed.
+
+End DegenerateRidges.
+
+Section GenericPointsAndSegments.
+
+Local Open Scope ring_scope.
+Local Open Scope polyh_scope.
+Local Set Implicit Arguments.
+Local Unset Strict Implicit.
+Local Unset Printing Implicit Defensive.
+
+Context {m d : nat} {R : realFieldType} (normals : 'I_m -> 'cV[R]_d).
+Variable K : simplicialComplex [finType of 'I_m].
+Local Notation V := 'cV[R]_d.
+Local Notation C := (coneOf m d R normals).
+Local Notation S F := (span (face_generators normals F)).
+Local Notation Generic := (isKGeneric m d R normals K).
+
+(* A generic point stays generic under sufficiently small perturbations. *)
+Lemma generic_small_step k : small_step_stable (Generic k).
+Proof.
+pose faces := enum [pred F in K | (\pdim (C F) < k)%N].
+have fs F : (F \in faces) = ((F \in K) && (\pdim (C F) < k)%N).
+  by rewrite /faces mem_enum inE.
+have s := @small_step_forall R d _ faces (fun F x => x \notin C F)
+            (fun F _ => @small_step_outside_poly R d (C F)).
+move=> x v gx.
+have out : forall F, F \in faces -> x \notin C F.
+  by move=> F; rewrite fs => /andP [FK lo]; apply: gx.
+have [e [e0 he]] := s x v out.
+exists e; split=> // t t0 te F FK lo; apply: (he t t0 te).
+by rewrite fs FK lo.
+Qed.
+
+(* Finite avoidance in any prescribed neighborhood gives the density
+   needed for the closed-cover corollary. *)
+Lemma generic_in_cell (P : V -> Prop) x :
+  small_step_stable P -> P x -> exists y, P y /\ Generic d.+1 y.
+Proof.
+move=> sP Px; pose faces := enum [pred F in K | (\dim (S F) < d)%N].
+have low F (h : F \in faces) : (\dim (S F) < d)%N.
+  by move: h; rewrite /faces mem_enum inE => /andP [_].
+have [y [Py off]] := perturb_affine_subspaces (fun _ => 0) low sP Px.
+exists y; split=> // F FK; rewrite pdim_coneOf ltnS => lo.
+have memF : F \in faces by rewrite /faces mem_enum inE FK lo.
+have h := off F memF; rewrite subr0 in h.
+by apply/negP=> /coneOf_span xin; move/negP: h; apply.
+Qed.
+
+(* Appendix B's linear-path lemma. Keep u fixed, and move only the
+   special point inside the region with the same covering facets. *)
+Lemma generic_segment_to (asc : isAsc K) (dimK : dim K = d) z0 u :
+  Generic d.+1 z0 -> Generic d.+1 u ->
+  exists z,
+    [ /\ Generic d.+1 z,
+         [set F in facetsOf K | z \in C F] = [set F in facetsOf K | z0 \in C F],
+         (forall F, F \in K -> (\dim (S F) < d)%N -> u - z \notin S F) &
+         forall t : R, 0 <= t <= 1 -> Generic d (segment_point z u t)].
+Proof.
+move=> gz0 gu.
+have [P [sP [Pz0 same]]] := generic_facet_cell asc dimK gz0.
+pose J := [finType of (bool * {set 'I_m})%type].
+pose U (j : J) := if j.1 then (S j.2 + <[u]>)%VS else S j.2.
+pose o (j : J) : V := if j.1 then 0 else u.
+pose js := enum [pred j : J | (j.2 \in K) &&
+   (if j.1 then ((\dim (S j.2)).+1 < d)%N else (\dim (S j.2) < d)%N)].
+have low j (hj : j \in js) : (\dim (U j) < d)%N.
+  move: hj; rewrite /js mem_enum inE /U; case: j => [[] F] //= /andP [_ h] //.
+  apply: leq_ltn_trans _ h; apply: leq_trans (dimv_add_leqif _ _) _.
+  by rewrite dim_vline; case: (u != 0); rewrite ?addn1 ?addn0.
+have [z [[Pz gz] off]] := perturb_affine_subspaces o low
+    (small_step_and sP (@generic_small_step d.+1)) (conj Pz0 gz0).
+exists z; split=> //.
+- apply/setP=> F; rewrite !inE -!in_facetsOfE; case hF: (F \in facetsOf K) => //=.
+  exact: same _ Pz F hF.
+- move=> F FK hF.
+  have hf : (false,F) \in js by rewrite /js mem_enum inE /= FK hF.
+  by move: (off _ hf); rewrite /U /o /= -opprB memvN.
+- move=> t _ F FK; rewrite pdim_coneOf => hF.
+  case: (eqVneq t 1) => [-> | t1].
+  + rewrite segment_point1; apply: gu FK _; rewrite pdim_coneOf ltnS.
+    exact: ltnW hF.
+  have hf : (true,F) \in js by rewrite /js mem_enum inE /= FK hF.
+  have hz := off _ hf; rewrite /U /o /= subr0 in hz.
+  by apply/negP=> /coneOf_span xin; exact: (negP (segment_avoids_low_span hz t1)).
+Qed.
+
+(* The statement in the paper concerns generic points. The existing
+   public statement is its corollary for the finite union of closed cones. *)
+Lemma cover_of_odd_generic :
+  (forall u, Generic d.+1 u -> odd #|[set F in facetsOf K | u \in C F]|) ->
+  conesCoverSpace m d R normals K.
+Proof.
+move=> all_odd x.
+case: (boolP [exists F in facetsOf K, x \in C F]) => [/exists_inP [F FK xF] | outside].
+  by exists F.
+pose P y := forall F, F \in enum (facetsOf K) -> y \notin C F.
+have sP : small_step_stable P.
+  by apply: small_step_forall => F _; exact: small_step_outside_poly.
+have Px : P x.
+  move=> F; rewrite mem_enum=> FK; apply/negP=> xF; move/negP: outside; apply.
+  by apply/exists_inP; exists F.
+have [u [Pu gu]] := generic_in_cell sP Px.
+have empty : [set F in facetsOf K | u \in C F] = set0.
+  apply/setP=> F; rewrite !inE -!in_facetsOfE; case hF: (F \in facetsOf K) => //=.
+  have FK : F \in enum (facetsOf K) by rewrite mem_enum.
+  exact: negbTE (Pu F FK).
+by move: (all_odd u gu); rewrite empty cards0.
+Qed.
+
+End GenericPointsAndSegments.
+
+Section ConeCrossings.
+
+Local Open Scope ring_scope.
+Local Open Scope polyh_scope.
+Local Set Implicit Arguments.
+Local Unset Strict Implicit.
+Local Unset Printing Implicit Defensive.
+
+Context {d : nat} {R : realFieldType}.
+Local Notation V := 'cV[R]_d.
+
+(* The list consists of intersections with the cones themselves. A line
+   transverse to their spans can meet each of these cones at most once. *)
+Lemma finite_cone_crossings (I : finType) (walls : {set I})
+    (C : I -> 'poly[R]_d) (U : I -> {vspace V}) (z u : V) :
+  (forall i x, x \in C i -> x \in U i) ->
+  (forall i, i \in walls -> u - z \notin U i) ->
+  exists events : seq R, forall t,
+    (t \in events) = ((0 < t < 1) && [exists i in walls, segment_point z u t \in C i]).
+Proof.
+move=> contained transverse.
+pose hit i := segment_poly_hit z u (C i).
+pose ok i (t : R) := if hit i then segment_point z u t \in C i else t == 0.
+have ex i : exists t, ok i t.
+  rewrite /ok; case E: (hit i); last by exists 0; rewrite eqxx.
+  by move/segment_poly_hitP: E => [t _ ht]; exists t.
+pose time i := xchoose (ex i).
+have timeP i : ok i (time i) by apply: xchooseP.
+exists (undup [seq t <- [seq time i | i <- enum walls] | 0 < t < 1]) => t.
+rewrite mem_undup mem_filter; apply/andP/andP=> [[t01 /mapP [i iw et]]|[t01 /exists_inP [i iw ht]]].
+- move: iw; rewrite mem_enum => iw; split; first exact: t01.
+  apply/exists_inP; exists i => //; rewrite et in t01 *.
+  have := timeP i; rewrite /ok; case E: (hit i) => // /eqP ti0.
+  by move: t01; rewrite ti0 ltxx.
+- split=> //; apply/mapP; exists i; first by rewrite mem_enum.
+  have hi : hit i.
+    apply/segment_poly_hitP; exists t => //.
+    by apply/andP; split; apply/ltW; case/andP: t01.
+  have ti := timeP i; rewrite /ok hi in ti.
+  exact: segment_subspace_hit_unique (transverse _ iw) (contained _ _ ht) (contained _ _ ti).
+Qed.
+
+End ConeCrossings.
+
+Section SweepBreakpoints.
+
+Local Open Scope ring_scope.
+Local Set Implicit Arguments.
+Local Unset Strict Implicit.
+Local Unset Printing Implicit Defensive.
+
+Context {R : realFieldType}.
+
+(* Sort the critical parameters and use the midpoints of successive ones
+   as samples. Each successive pair of samples brackets a single parameter.
+   If the list is empty, the same local lemma applies at any interior point. *)
+Lemma sweep_crossings (events : seq R) (P : R -> bool) :
+  (forall t, t \in events -> 0 < t < 1) ->
+  (forall a b c, 0 <= a -> a < c -> c < b -> b <= 1 ->
+    a \notin events -> b \notin events ->
+    (forall t, t \in events -> a < t < b -> t = c) -> P a = P b) ->
+  P 0 = P 1.
+Proof.
+move=> interior step.
+have stop : 1 \notin events.
+  by apply/negP=> /interior; rewrite ltxx andbF.
+have sweep (s : seq R) l : path <%R l s -> 0 <= l < 1 -> l \notin events ->
+    (forall t, t \in s -> t < 1) ->
+    (forall t, t \in events -> l < t -> t \in s) -> P l = P 1.
+  elim: s l => [|c s ih] l.
+  - move=> _ /andP [l0 l1] lo _ cover.
+    have [lm m1] := midf_lt l1; apply: (step _ _ _ l0 lm m1 (lexx _) lo stop).
+    by move=> t te /andP [lt _]; move: (cover t te lt).
+  - move=> /= /andP [lc cs] /andP [l0 l1] lo bound cover.
+    have c1 : c < 1 by apply/bound/mem_head.
+    case: s => [|v s] in ih cs bound cover *.
+    + apply: (step _ _ _ l0 lc c1 (lexx _) lo stop) => t te /andP [lt _].
+      by move: (cover t te lt); rewrite inE => /eqP.
+    + move/andP: cs => [cv vs].
+      pose m := (c + v) / 2.
+      have [cm mv] : (c < m) * (m < v) by apply: midf_lt.
+      have lm := lt_trans lc cm.
+      have v1 : v < 1 by apply/bound; rewrite in_cons mem_head orbT.
+      have m1 := lt_trans mv v1.
+      have tail_ge t : t \in v :: s -> v <= t.
+        rewrite in_cons => /orP [/eqP ->|ts]; first exact: lexx.
+        apply/ltW; exact: (allP (order_path_min lt_trans vs) _ ts).
+      have before_v t (tv : t < v) : t \in c :: v :: s -> t = c.
+        rewrite in_cons => /orP [/eqP //|/tail_ge vt].
+        by rewrite (le_gtF vt) in tv.
+      have mo : m \notin events.
+        apply/negP=> me; have mc := before_v m mv (cover _ me lm).
+        by move: cm; rewrite mc ltxx.
+      transitivity (P m).
+      * apply: (step _ _ _ l0 lc cm (ltW m1) lo mo) => t te /andP [lt tm].
+        exact: before_v t (lt_trans tm mv) (cover _ te lt).
+      * apply: (ih m).
+        -- by apply/andP; split.
+        -- by rewrite (le_trans l0 (ltW lm)) m1.
+        -- exact: mo.
+        -- by move=> t ht; apply/bound; rewrite in_cons ht orbT.
+        -- move=> t te mt; have := cover _ te (lt_trans lm mt).
+           rewrite in_cons => /orP [/eqP tc|//].
+           by move: mt; rewrite tc (lt_gtF cm).
+pose s := sort <=%R (undup events).
+have mems t : (t \in s) = (t \in events) by rewrite /s mem_sort mem_undup.
+apply: (sweep s 0).
+- rewrite (path_sortedE lt_trans); apply/andP; split.
+  + by apply/allP=> t; rewrite mems=> /interior /andP [].
+  + by rewrite /s sort_lt_sorted undup_uniq.
+- by rewrite lexx ltr01.
+- by apply/negP=> /interior; rewrite ltxx.
+- by move=> t; rewrite mems => /interior /andP [].
+- by move=> t ht _; rewrite mems.
+Qed.
+
+End SweepBreakpoints.
+
+Section LocalConeBoundary.
+Local Open Scope ring_scope.
+Local Open Scope polyh_scope.
+Local Set Implicit Arguments.
+Local Unset Strict Implicit.
+Local Unset Printing Implicit Defensive.
+
+(* Along a ray leaving a polyhedral cone, the first vanishing coefficient
+   is the smallest positive ratio.  Starting on its boundary is permitted
+   when every initially vanishing coefficient points inward. *)
+Lemma affine_first_exit {R : realFieldType} {I : finType} (A B : I -> R) j :
+  (forall i, 0 <= A i) -> (forall i, A i = 0 -> 0 <= B i) -> A j + B j < 0 ->
+  exists a k, [ /\ 0 < a < 1, (forall i, 0 <= A i + a * B i) & A k + a * B k = 0].
+Proof.
+move=> A0 inward out.
+pose neg : pred I := fun i => B i < 0.
+pose ratio i := A i / -B i.
+have lowj : B j <= A j + B j by rewrite ler_addr.
+have nj : neg j := le_lt_trans lowj out.
+have [k nk min_k] := arg_minP ratio nj.
+have nk0 : B k < 0 := nk.
+have nk' : 0 < -B k by rewrite oppr_gt0.
+have ak0 : 0 < A k.
+  rewrite lt_neqAle (A0 k) andbT eq_sym; apply/eqP=> az.
+  by move: (inward k az); rewrite leNgt nk0.
+have rk0 : 0 < ratio k := divr_gt0 ak0 nk'.
+have rj1 : ratio j < 1.
+  have nj0 : 0 < -B j by rewrite oppr_gt0.
+  by rewrite /ratio ltr_pdivr_mulr // mul1r -subr_lt0 opprK.
+exists (ratio k), k; split.
+- by rewrite rk0 (le_lt_trans (min_k _ nj) rj1).
+- move=> i; case: (ltrP (B i) 0) => [bi|bi]; last exact: addr_ge0 (A0 i) (mulr_ge0 (ltW rk0) bi).
+  have h := min_k i bi; move: h.
+  by rewrite [in ratio i]/ratio ler_pdivl_mulr ?oppr_gt0 // mulrN -subr_ge0 opprK.
+- apply/eqP; rewrite addr_eq0 -mulrN; exact/eqP/esym/mulfVK/lt0r_neq0.
+Qed.
+
+Lemma affine_between {R : realFieldType} (r s q : R) :
+  r != s -> 0 < q < 1 ->
+  (r < r + q * (s-r) < s) || (s < r + q * (s-r) < r).
+Proof.
+move=> ne /andP[q0 q1]; case: (ltrgtP r s) => [rs|sr|e]; last by rewrite e eqxx in ne.
+- apply/orP; left; have pos : 0 < s-r by rewrite subr_gt0.
+  by rewrite ltr_addl -ltr_subr_addl pmulr_lgt0 // gtr_pmull // q0 q1.
+- apply/orP; right; have neg : s-r < 0 by rewrite subr_lt0.
+  by rewrite -ltr_subl_addl gtr_addl ltr_nmull // nmulr_llt0 // q0 q1.
+Qed.
+
+Context {m d : nat} {R : realFieldType} (normals : 'I_m -> 'cV[R]_d).
+Variable K : simplicialComplex [finType of 'I_m].
+Local Notation C := (coneOf m d R normals).
+Local Notation S F := (span (face_generators normals F)).
+Local Notation c := (face_coord normals).
+Local Notation Generic := (isKGeneric m d R normals K).
+Hypothesis asc : isAsc K.
+Variables z u : 'cV[R]_d.
+Local Notation p := (segment_point z u).
+
+Lemma full_facet_at_ridge_crossing (F : {set 'I_m}) (l t h : R) :
+  F \in K -> #|F| = d -> \pdim (C F) = d.+1 -> l < t < h ->
+  Generic d.+1 (p l) -> Generic d.+1 (p h) -> Generic d (p t) ->
+  (forall G, G \in K -> (\dim (S G) < d)%N -> u - z \notin S G) ->
+  (forall i s, i \in F -> l < s < h -> p s \in C (F :\ i) -> s = t) ->
+  #|[set i in F | p t \in C (F :\ i)]| = ((p l \in C F) (+) (p h \in C F)) :> nat.
+Proof.
+move=> FK sizeF fullF /andP[lt th] gl gh gt transverse isolated.
+have spanF x : x \in S F by rewrite full_face_span // memvf.
+have small i (iF : i \in F) : (\dim (S (F :\ i)) < d)%N.
+  by move: (dim_span_delete normals iF); rewrite sizeF.
+have ridgeK i (iF : i \in F) : F :\ i \in K := @asc _ _ FK (subD1set _ _).
+have on_span i x (iF : i \in F) : c F i x = 0 -> x \in S (F :\ i).
+  move=> zero; apply: span_of_zero_coords (spanF x) _ => j jF.
+  by rewrite in_setD1 jF andbT negbK => /eqP ->.
+have coords x : reflect (forall i, i \in F -> 0 <= c F i x) (x \in C F).
+  rewrite in_full_faceE //; apply: (iffP forallP).
+  - by move=> pos i iF; move: (pos (enum_rank_in iF i)); rewrite enum_rankK_in.
+  - by move=> pos j; apply: pos; exact: enum_valP.
+have strict x (gx : Generic d.+1 x) (xin : x \in C F) i (iF : i \in F) :
+    0 < c F i x.
+  rewrite lt_neqAle (elimT (coords x) xin i iF) andbT eq_sym; apply/eqP=> zero.
+  have hit : x \in C (F :\ i) by apply/(in_deleted_faceP x sizeF fullF iF).
+  have rankD : (\pdim (C (F :\ i)) < d.+1)%N by rewrite pdim_coneOf ltnS; apply: small.
+  exact: (negP (gx _ (ridgeK i iF) rankD) hit).
+have transfer r s : l <= r <= h -> l <= s <= h -> (r = t \/ s = t) -> r != s ->
+  p r \in C F -> (forall i, i \in F -> c F i (p r) = 0 -> 0 <= c F i (p s)) ->
+  p s \in C F.
+  move=> /andP[lr rh] /andP[ls sh] cut rs inside inward.
+  case at_s: (p s \in C F) => //; exfalso.
+  pose e := @enum_val _ (mem F).
+  pose A (i : 'I_#|F|) := c F (e i) (p r).
+  pose B (i : 'I_#|F|) := c F (e i) (p s) - A i.
+  have A0 i : 0 <= A i := elimT (coords _) inside _ (enum_valP i).
+  have B0 i : A i = 0 -> 0 <= B i.
+    by move=> zi; rewrite /B zi subr0; apply: inward (enum_valP i) zi.
+  have /forallPn[j neg] : ~~ [forall i : 'I_#|F|, 0 <= c F (e i) (p s)].
+    by rewrite -in_full_faceE // at_s.
+  have out : A j + B j < 0 by rewrite /B addrC subrK ltNge.
+  have [q [k [q01 pos zk]]] := affine_first_exit A0 B0 out.
+  pose v := r + q * (s-r).
+  have E i : c F (e i) (p v) = A i + q * B i.
+    rewrite /v /B /A !face_coord_segment mulrDl opprD addrACA subrr add0r.
+    by rewrite -mulrBl mulrA addrA.
+  have at_v : p v \in C F.
+    by rewrite in_full_faceE //; apply/forallP=> i; rewrite -/(e i) E.
+  have hit : p v \in C (F :\ e k).
+    by apply/(in_deleted_faceP _ sizeF fullF (enum_valP k)); split=> //; rewrite E.
+  have inner a b (la : l <= a) (bh : b <= h) :
+      a < v < b -> (a = t \/ b = t) -> False.
+    move=> /andP[av vb] at_cut.
+    have bounds : l < v < h by rewrite (le_lt_trans la av) (lt_le_trans vb bh).
+    have vt := isolated (e k) v (enum_valP k) bounds hit.
+    by case: at_cut => eq; [move: av | move: vb]; rewrite eq vt ltxx.
+  move/orP: (affine_between rs q01) => [rv|sv].
+  - exact: inner _ _ lr sh rv cut.
+  - apply: (inner _ _ ls rh sv); by case: cut; [right | left].
+have il : l <= l <= h by rewrite lexx (ltW (lt_trans lt th)).
+have itv : l <= t <= h by rewrite (ltW lt) (ltW th).
+have ih : l <= h <= h by rewrite lexx (ltW (lt_trans lt th)).
+pose hits := [set i in F | p t \in C (F :\ i)].
+case mid : (p t \in C F); last first.
+- have outside r (ir : l <= r <= h) (rt : r != t) (gr : Generic d.+1 (p r)) :
+    p r \notin C F.
+    apply/negP=> xin.
+    have ht : p t \in C F.
+      apply: (transfer r t ir itv (or_intror erefl) rt xin)=> i iF zi.
+      by move: (strict _ gr xin i iF); rewrite zi ltxx.
+    by rewrite mid in ht.
+  have empty : hits = set0.
+    apply/setP=> k; rewrite /hits !inE; apply/negP=> /andP[_ xD].
+    by move: (poly_leP (coneOfS m d R normals _ _ (subD1set F k)) _ xD); rewrite mid.
+  by rewrite -/hits empty cards0 (negbTE (outside l il (negbT (lt_eqF lt)) gl))
+             (negbTE (outside h ih (negbT (gt_eqF th)) gh)).
+have nonneg := elimT (coords _) mid.
+have hitE i (iF : i \in F) : (p t \in C (F :\ i)) = (c F i (p t) == 0).
+  by apply/(in_deleted_faceP _ sizeF fullF iF)/eqP => [[_ ->]|->].
+case: (eqVneq hits set0) => [empty|/set0Pn [j jhit]].
+- have inside s (is_ : l <= s <= h) (ts : t != s) : p s \in C F.
+    apply: (transfer t s itv is_ (or_introl erefl) ts mid)=> i iF zi.
+    have : i \in hits by rewrite /hits inE iF hitE // zi eqxx.
+    by rewrite empty inE.
+  by rewrite -/hits empty cards0 (inside l il (negbT (gt_eqF lt))) (inside h ih (negbT (lt_eqF th))).
+- move: jhit; rewrite /hits inE => /andP[jF jhit].
+  have zj : c F j (p t) = 0 by apply/eqP; rewrite -hitE.
+  have unique i (iF : i \in F) (zi : c F i (p t) = 0) : i = j.
+    apply: (@generic_no_double_zero m d R normals K (p t) asc gt F
+          (fun k => c F k (p t)) FK sizeF nonneg _ i j iF jF zi zj).
+    exact: face_coord_expand (spanF _).
+  have singleton : hits = [set j].
+    apply/setP=> i; rewrite /hits !inE; apply/andP/eqP.
+    + by move=> [iF]; rewrite hitE // => /eqP; apply: unique.
+    + by move=> ->.
+  have side s (hs : l <= s <= h) (ts : t != s) :
+      (p s \in C F) = (0 <= c F j (p s)).
+    apply/(coords _)/idP=> [hF|good]; first exact: hF j jF.
+    apply/(coords _); apply: (transfer t s itv hs (or_introl erefl) ts mid) => i iF zi.
+    by rewrite (unique i iF zi).
+  pose slope := c F j u - c F j z.
+  have slopeE : c F j (u - z) = slope.
+    rewrite /slope /face_coord; case: {-}_ / idP => [ok|no]; first by rewrite linearB.
+    by rewrite subrr.
+  have bn : slope != 0.
+    apply/eqP=> bz; have zi : c F j (u-z) = 0 by rewrite slopeE.
+    exact: (negP (transverse _ (ridgeK j jF) (small j jF)) (on_span j _ jF zi)).
+  have form s : c F j (p s) = (s-t) * slope.
+    by move: zj; rewrite !face_coord_segment -/slope mulrBl => /eqP; rewrite addr_eq0 => /eqP ->; rewrite addrC.
+  rewrite -/hits singleton cards1 (side l il (negbT (gt_eqF lt))) (side h ih (negbT (lt_eqF th))) !form.
+  case: (ltrgt0P slope) => [bp|bm|bz]; last by rewrite bz eqxx in bn.
+  + by rewrite !pmulr_lge0 // !subr_ge0 (lt_geF lt) (ltW th).
+  + by rewrite !nmulr_lge0 // !subr_le0 (lt_geF th) (ltW lt).
+Qed.
+End LocalConeBoundary.
+
 Section CrossingParity.
 
 Local Set Implicit Arguments.
@@ -1779,32 +1761,177 @@ rewrite (eq_bigl (fun i => (i \in A) && p i)); last by move=> i; rewrite inE.
 by rewrite big_mkcondr; apply: eq_bigr => i _; case: (p i).
 Qed.
 
-(* A row is a facet and a column a ridge met at the crossing.
-   Each column has even incidence.  The geometric calculation supplies
-   the change of membership of each facet, including the degenerate ones. *)
-Lemma crossing_parity (I J : finType) (facets : {set I}) (hit : {set J})
-    (inc : J -> pred I) (before after : pred I) :
-  (forall j, j \in hit -> ~~ odd #|[set i in facets | inc j i]|) ->
-  (forall i, i \in facets ->
-    before i (+) after i = odd #|[set j in hit | inc j i]|) ->
-  odd #|[set i in facets | before i]| = odd #|[set i in facets | after i]|.
-Proof.
-move=> even_inc change.
-have h : (\big[addb/false]_(i in facets) (before i (+) after i)) = false.
-  transitivity (\big[addb/false]_(i in facets)
-                 \big[addb/false]_(j in hit) inc j i).
-    by apply: eq_bigr => i hi; rewrite change // odd_filtered_card.
-  rewrite exchange_big; apply: big1 => j hj.
-  by rewrite -odd_filtered_card; exact/negbTE/even_inc.
-rewrite !odd_filtered_card big_split in h *.
-by move: h; case: (\big[addb/false]_(i in facets) before i);
-            case: (\big[addb/false]_(i in facets) after i).
-Qed.
-
 End CrossingParity.
 
-Section SegmentTransport.
+Section LocalCrossingIncidences.
 
+Local Set Implicit Arguments.
+Local Unset Strict Implicit.
+Local Unset Printing Implicit Defensive.
+Local Open Scope nat_scope.
+Local Close Scope fset_scope.
+
+Variables (I J : finType) (A : {set I}) (T : {set J}).
+Variables (full before after : pred I) (inc : J -> pred I).
+
+Let SB := [set F in A | before F].
+Let SA := [set F in A | after F].
+Let row F := [set G in T | inc G F].
+Let column G := [set F in A | full F && inc G F].
+
+Hypothesis full_change : forall F, F \in A -> full F ->
+  #|row F| = (before F (+) after F : nat).
+Hypothesis deficient_change : forall F, F \in A -> ~~ full F ->
+  [/\ ~~ before F, ~~ after F & even #|row F|].
+
+Lemma crossing_changedE F : (F \in (SB :\: SA) :|: (SA :\: SB)) =
+                  ((F \in A) && (before F (+) after F)).
+Proof. by rewrite /SB /SA !inE; case: (F \in A); case: (before F); case: (after F). Qed.
+
+(* The symmetric difference is the union appearing in Appendix B. *)
+Lemma crossing_symmetric_difference :
+  (SB :\: SA) :|: (SA :\: SB) = \bigcup_(G in T) column G.
+Proof.
+apply/setP=> F; rewrite crossing_changedE; apply/andP/bigcupP.
+- move=> [FA change]; have fF : full F.
+    case eF: (full F) => //; have [b a _] := deficient_change FA (negbT eF).
+    by move: change; rewrite (negbTE b) (negbTE a).
+  have row1 : #|row F| == 1 by rewrite full_change // change.
+  have /cards1P [G single] := row1.
+  have hG : G \in row F by rewrite single inE eqxx.
+  move: hG; rewrite /row inE => /andP[GT GF].
+  by exists G => //; rewrite /column inE FA fF GF.
+- move=> [G GT]; rewrite /column inE => /andP[FA /andP[fF GF]].
+  split=> //; have gin : G \in row F by rewrite /row inE GT GF.
+  have bigger : (0 < #|row F|)%N by apply/card_gt0P; exists G.
+  by move: bigger; rewrite full_change //; case: (before F (+) after F).
+Qed.
+
+Lemma crossing_union_disjoint G H : G \in T -> H \in T -> G != H ->
+  [disjoint column G & column H].
+Proof.
+move=> GT HT GH; apply/pred0Pn=> -[F]; rewrite inE /column !inE.
+move=> /andP[/andP[FA /andP[fF GF]] /andP[_ /andP[_ HF]]].
+have Gmem : G \in row F by rewrite /row inE GT GF.
+have Hmem : H \in row F by rewrite /row inE HT HF.
+have subset2 : [set G; H] \subset row F.
+  by rewrite subUset !sub1set Gmem Hmem.
+have := subset_leq_card subset2; rewrite cards2 GH full_change //.
+by case: (before F (+) after F).
+Qed.
+
+Hypothesis even_incidence : forall G, G \in T -> even #|[set F in A | inc G F]|.
+
+(* Each full-dimensional facet in the union contributes one incidence.
+   The deficient facets each contribute an even number.  Counting by ridge
+   then gives the parity before and after the crossing. *)
+Lemma crossing_same_parity : odd #|SB| = odd #|SA|.
+Proof.
+pose deficient := [set F in A | ~~ full F].
+pose other G := [set F in deficient | inc G F].
+have card_union : #|\bigcup_(G in T) column G| = \sum_(G in T) #|column G|.
+  rewrite [\bigcup_(_ in T) _]big_enum_val [RHS]big_enum_val -sum1_card.
+  rewrite partition_disjoint_bigcup.
+  - by apply: eq_bigr => G _; rewrite sum1_card.
+  - move=> g h gh; apply: crossing_union_disjoint; try exact: enum_valP.
+    by rewrite (inj_eq enum_val_inj).
+have column_parity G (GT : G \in T) : odd #|column G| = odd #|other G|.
+  pose allG := [set F in A | inc G F].
+  pose fullset := [set F | full F].
+  have e1 : allG :&: fullset = column G.
+    by apply/setP=> F; rewrite /allG /fullset /column !inE andbA (andbAC _ (inc G F)).
+  have e2 : allG :\: fullset = other G.
+    by apply/setP=> F; rewrite /allG /fullset /other /deficient !inE andbA (andbC _ (F \in A)).
+  have e : odd (#|column G| + #|other G|) = false.
+    by rewrite -e1 -e2 cardsID; exact: negbTE (even_incidence GT).
+  by move: e; rewrite oddD; case: (odd #|column G|); case: (odd #|other G|).
+have parity : odd #|(SB :\: SA) :|: (SA :\: SB)| = false.
+  rewrite crossing_symmetric_difference card_union (big_morph odd oddD (erefl (odd 0))).
+  under eq_bigr => G GT do rewrite (column_parity G GT) /other odd_filtered_card.
+  rewrite exchange_big; apply: big1 => F.
+  rewrite /deficient inE => /andP[FA fF]; rewrite -odd_filtered_card.
+  by have [_ _ e] := deficient_change FA fF; exact: negbTE e.
+have sym : (SB :\: SA) :|: (SA :\: SB) = [set F in A | before F (+) after F].
+  by apply/setP=> F; rewrite crossing_changedE inE.
+move: parity; rewrite sym /SB /SA !odd_filtered_card big_split.
+by case: (\big[addb/false]_(F in A) before F); case: (\big[addb/false]_(F in A) after F).
+Qed.
+
+Lemma single_crossing_count :
+  ((SB :\: SA) :|: (SA :\: SB) = \bigcup_(G in T) column G) /\
+  odd #|SB| = odd #|SA|.
+Proof. by split; [exact: crossing_symmetric_difference | exact: crossing_same_parity]. Qed.
+
+End LocalCrossingIncidences.
+
+Section CrossingAtOnePoint.
+
+Local Open Scope ring_scope.
+Local Close Scope fset_scope.
+Local Open Scope polyh_scope.
+Local Set Implicit Arguments.
+Local Unset Strict Implicit.
+Local Unset Printing Implicit Defensive.
+
+Context {m d : nat} {R : realFieldType} (normals : 'I_m -> 'cV[R]_d).
+Variable K : simplicialComplex [finType of 'I_m].
+Local Notation C := (coneOf m d R normals).
+Local Notation S F := (span (face_generators normals F)).
+Local Notation Generic := (isKGeneric m d R normals K).
+
+(* S(t) and T(t) are the sets of labelled facets and ridges in Appendix B. *)
+Definition covering_facets (x : 'cV[R]_d) := [set F in facetsOf K | x \in C F].
+Definition crossing_ridges (x : 'cV[R]_d) := [set G in ridgesOf K | x \in C G].
+
+Hypotheses (asc : isAsc K) (dimK : dim K = d) (d0 : (0 < d)%N).
+Hypothesis nz : normalsAreNonZero m d R normals.
+Hypothesis even_inc : ridgesHaveEvenIncidence m K.
+Hypothesis pointed : conesArePointed m d R normals K.
+Variables z u : 'cV[R]_d.
+Local Notation path := (segment_point z u).
+Hypothesis transverse : forall F, F \in K -> (\dim (S F) < d)%N -> u - z \notin S F.
+
+(* Appendix B, symmetric-difference identity. Several labelled ridges can
+   be crossed simultaneously at the single parameter t. *)
+Lemma covering_at_one_crossing l h t :
+  Generic d.+1 (path l) -> Generic d.+1 (path h) -> Generic d (path t) ->
+  l < t < h ->
+  (forall s, l < s < h -> forall G, G \in ridgesOf K -> path s \in C G -> s = t) ->
+  let A := covering_facets (path l) in
+  let B := covering_facets (path h) in
+  ((A :\: B) :|: (B :\: A) =
+      \bigcup_(G in crossing_ridges (path t))
+        [set F in facetsOf K | (\pdim (C F) == d.+1) && (G \subset F)]) /\
+  odd #|A| = odd #|B|.
+Proof.
+move=> gl gh gt lth only /=.
+apply: single_crossing_count.
+- move=> F facetF /eqP fullF.
+  have /in_facetsOfP [FK cardF] := facetF; rewrite /sdim dimK in cardF.
+  rewrite /crossing_ridges (ridge_hit_card _ d0 asc dimK facetF).
+  apply: (full_facet_at_ridge_crossing asc FK cardF fullF lth gl gh gt transverse).
+  move=> i s iF sh hit; apply: (only s sh _ _ hit).
+  apply/in_ridgesOfP; split; first exact: (@asc _ _ FK (subD1set _ _)).
+  by rewrite /sdim dimK -cardF (cardsD1 i F) iF.
+- move=> F facetF nfull.
+  have /in_facetsOfP [FK _] := facetF.
+  have small : (\pdim (C F) < d.+1)%N by rewrite ltn_neqAle nfull adim_leSn.
+  split; [exact: gl _ FK small | exact: gh _ FK small | ].
+  case hx: (path t \in C F).
+  + by rewrite /crossing_ridges
+      (degenerate_facet_two_ridges d0 asc dimK nz facetF small (@pointed F facetF) gt hx).
+  + have empty : [set G in crossing_ridges (path t) | G \subset F] = set0.
+      apply/setP=> G; rewrite in_set0 inE; apply/negP=> /andP [hr sub].
+      move: hr; rewrite /crossing_ridges inE => /andP [_ xG].
+      by move: (poly_leP (coneOfS m d R normals _ _ sub) _ xG); rewrite hx.
+    by rewrite empty cards0.
+- move=> G; rewrite /crossing_ridges inE => /andP [ridgeG _].
+  exact: (@even_inc G ridgeG).
+Qed.
+
+End CrossingAtOnePoint.
+
+Section BetweenParameters.
 Local Open Scope ring_scope.
 Local Open Scope polyh_scope.
 Local Set Implicit Arguments.
@@ -1815,46 +1942,193 @@ Context {m d : nat} {R : realFieldType} (normals : 'I_m -> 'cV[R]_d).
 Variable K : simplicialComplex [finType of 'I_m].
 Local Notation C := (coneOf m d R normals).
 Local Notation S F := (span (face_generators normals F)).
+Local Notation Generic := (isKGeneric m d R normals K).
 Hypotheses (asc : isAsc K) (dimK : dim K = d).
-Hypothesis nz : normalsAreNonZero m d R normals.
-Hypothesis even_inc : ridgesHaveEvenIncidence m K.
-Hypothesis pointed : conesArePointed m d R normals K.
+Variables z u : 'cV[R]_d.
+Local Notation p := (segment_point z u).
 
-(* Count all ridge crossings on the segment.  A full-dimensional facet
-   contributes its change of endpoint membership.  A deficient facet has
-   no endpoint in its span and contributes zero or two crossed ridges. *)
-Lemma segment_covering_parity (z u : 'cV[R]_d) :
-  (0 < d)%N ->
-  (forall F, (\dim (S F) < d)%N ->
-    [ /\ z \notin S F, u \notin S F & u - z \notin S F]) ->
-  (forall F, ((\dim (S F)).+1 < d)%N -> forall t, segment_point z u t \notin S F) ->
-  odd #|[set F in facetsOf K | z \in C F]| =
-  odd #|[set F in facetsOf K | u \in C F]|.
+Lemma covering_between_parameters (a b : R) :
+  0 <= a -> a < b -> b <= 1 ->
+  Generic d.+1 (p a) -> Generic d.+1 (p b) ->
+  (forall t, 0 <= t <= 1 -> Generic d (p t)) ->
+  (forall G, G \in K -> (\dim (S G) < d)%N -> u - z \notin S G) ->
+  (forall t, a < t < b -> forall G, G \in ridgesOf K -> p t \notin C G) ->
+  [set F in facetsOf K | p a \in C F] = [set F in facetsOf K | p b \in C F].
 Proof.
-move=> pos off thin.
-pose hit F := segment_poly_hit z u (C F).
-pose T := [set G in ridgesOf K | hit G].
-apply: (@crossing_parity _ _ (facetsOf K) T (fun G F => G \subset F)).
-- move=> G; rewrite /T inE => /andP [ridgeG _]; exact: even_inc G ridgeG.
-- move=> F facetF.
-  have /in_facetsOfP [FK cardF] := facetF; rewrite /sdim dimK in cardF.
-  rewrite /T (ridge_hit_card _ pos asc dimK facetF).
-  case: (ltnP (\dim (S F)) d) => [low|high].
-  + have [zo uo dirF] := off F low.
-    have zF : z \notin C F by apply/negP=> /coneOf_span sz; exact: (negP zo).
-    have uF : u \notin C F by apply/negP=> /coneOf_span su; exact: (negP uo).
-    rewrite (negbTE zF) (negbTE uF) /=; apply/esym/negbTE.
-    apply: (@degenerate_segment_labels_even m d R normals K F z u dirF).
-    * exact: segment_generic_off_thin_spans thin.
-    * move=> x gx; apply: (@degenerate_facet_labels_even m d R normals K x asc gx F FK cardF).
-      -- by rewrite pdim_coneOf.
-      -- exact: pointed F facetF.
-      -- by move=> i _; apply/eqP; apply: nz.
-  + apply: (@full_facet_crossing m d R normals z u off thin F cardF).
-    rewrite pdim_coneOf; congr (_.+1); apply/eqP; rewrite eqn_leq high andbT.
-    exact: dim_cVn.
+move=> a0 ab b1 ga gb thin transverse no_ridge.
+pose t := (a + b) / 2.
+have [at_ tb] : (a < t) * (t < b) := midf_lt ab.
+have atb : a < t < b by rewrite at_ tb.
+have gt : Generic d (p t) by apply: thin; rewrite (le_trans a0 (ltW at_)) (le_trans (ltW tb) b1).
+apply/setP=> F; rewrite !inE -!in_facetsOfE; case facetF: (F \in facetsOf K) => //=.
+have /in_facetsOfP [FK sizeF] := facetF; rewrite /sdim dimK in sizeF.
+case: (ltnP (\pdim (C F)) d.+1) => [small|big].
+  by rewrite (negbTE (ga F FK small)) (negbTE (gb F FK small)).
+have fullF : \pdim (C F) = d.+1 by apply/eqP; rewrite eqn_leq big adim_leSn.
+have no_hit i s (iF : i \in F) (asb : a < s < b) : p s \notin C (F :\ i).
+  apply: (no_ridge s asb (F :\ i)); apply/in_ridgesOfP; split; first exact: (@asc _ _ FK (subD1set _ _)).
+  by rewrite /sdim dimK -sizeF (cardsD1 i F) iF.
+have isolated i s (iF : i \in F) (asb : a < s < b) : p s \in C (F :\ i) -> s = t.
+  by move=> hit; exfalso; exact: (negP (no_hit i s iF asb) hit).
+have empty : [set i in F | p t \in C (F :\ i)] = set0.
+  apply/setP=> i; rewrite !inE; apply/negP=> /andP[iF hit]; exact: (negP (no_hit i t iF atb) hit).
+have change := full_facet_at_ridge_crossing asc FK sizeF fullF atb ga gb gt transverse isolated.
+by move: change; rewrite empty cards0; case: (p a \in C F); case: (p b \in C F).
 Qed.
-End SegmentTransport.
+End BetweenParameters.
+
+Section RidgeEvents.
+
+Local Open Scope ring_scope.
+Local Open Scope polyh_scope.
+Local Set Implicit Arguments.
+Local Unset Strict Implicit.
+Local Unset Printing Implicit Defensive.
+
+Context {m d : nat} {R : realFieldType} (normals : 'I_m -> 'cV[R]_d).
+Variable K : simplicialComplex [finType of 'I_m].
+Local Notation C := (coneOf m d R normals).
+Local Notation Generic := (isKGeneric m d R normals K).
+
+(* At a (d-1)-generic point, belonging to a deficient cone is precisely
+   belonging to a ridge cone. A deficient facet reduces to a ridge by the
+   conical Carathéodory elimination. *)
+Lemma non_generic_ridge_event (x : 'cV[R]_d) :
+  (0 < d)%N -> isAsc K -> dim K = d -> Generic d x ->
+  [exists F in K, ((\pdim (C F) < d.+1)%N && (x \in C F))] =
+  [exists G in ridgesOf K, x \in C G].
+Proof.
+move=> d0 asc dimK gx; apply/exists_inP/exists_inP.
+- move=> [F FK /andP [small xF]].
+  have card_le : (#|F| <= d)%N by rewrite -dimK; exact: dim_is_geq FK.
+  case: (eqVneq #|F| d) => [cardF|less].
+  + have dep : ~~ free (face_generators normals F).
+      rewrite /free size_tuple; apply/eqP=> eqr.
+      by move: small; rewrite pdim_coneOf eqr cardF ltnn.
+    have [i iF xi] := dependent_cone_on_deletion dep xF.
+    exists (F :\ i) => //; apply/in_ridgesOfP; split.
+    * exact: asc _ _ FK (subD1set F i).
+    * by rewrite /sdim dimK -cardF (cardsD1 i F) iF.
+  + have ltF : (#|F| < d)%N by rewrite ltn_neqAle less card_le.
+    have rank_high : (d <= \pdim (C F))%N.
+      case: (ltnP (\pdim (C F)) d) => [too_small|//].
+      by move: (gx F FK too_small); rewrite xF.
+    have low_card : (d <= #|F|.+1)%N := leq_trans rank_high (pdim_coneOf_le normals F).
+    have sizeF : #|F|.+1 = d by apply/eqP; rewrite eqn_leq ltF low_card.
+    exists F => //; apply/in_ridgesOfP; split=> //; by rewrite dimK -sizeF.
+- move=> [G /in_ridgesOfP [GK cardG] xG]; exists G => //; rewrite xG andbT.
+  apply: leq_ltn_trans (pdim_coneOf_le normals G) _.
+  by rewrite -/(sdim G) cardG dimK (prednK d0).
+Qed.
+
+End RidgeEvents.
+
+Section SweepConeCrossings.
+
+Local Open Scope ring_scope.
+Local Open Scope polyh_scope.
+Local Set Implicit Arguments.
+Local Unset Strict Implicit.
+Local Unset Printing Implicit Defensive.
+
+Context {m d : nat} {R : realFieldType} (normals : 'I_m -> 'cV[R]_d).
+Variable K : simplicialComplex [finType of 'I_m].
+Hypotheses (asc : isAsc K) (dimK : dim K = d) (d0 : (0 < d)%N).
+Local Notation S F := (span (face_generators normals F)).
+Local Notation C := (coneOf m d R normals).
+Local Notation Generic := (isKGeneric m d R normals K).
+
+(* Between the actual breakpoints the samples are d-generic. Group all
+   simultaneous ridge hits into one application of the crossing formula. *)
+Lemma sweep_cone_crossings (z u : 'cV[R]_d) (P : R -> bool) :
+  Generic d.+1 z -> Generic d.+1 u ->
+  (forall t, 0 <= t <= 1 -> Generic d (segment_point z u t)) ->
+  (forall G, G \in K -> (\dim (S G) < d)%N -> u - z \notin S G) ->
+  (forall l h c, Generic d.+1 (segment_point z u l) ->
+    Generic d.+1 (segment_point z u h) -> Generic d (segment_point z u c) ->
+    l < c < h ->
+    (forall s, l < s < h -> forall G, G \in ridgesOf K ->
+       segment_point z u s \in C G -> s = c) ->
+    0 <= l -> h <= 1 -> P l = P h) -> P 0 = P 1.
+Proof.
+move=> gz gu thin transverse local_step.
+have dirG G (ridgeG : G \in ridgesOf K) : u - z \notin S G.
+  have /in_ridgesOfP [GK cardG] := ridgeG; apply: transverse GK _.
+  rewrite -ltnS -pdim_coneOf.
+  apply: leq_ltn_trans (pdim_coneOf_le normals G) _.
+  by rewrite -/(sdim G) cardG dimK (prednK d0).
+have [events times] :=
+  @finite_cone_crossings d R _ (ridgesOf K) C (fun G => S G) z u
+    (fun G x => @coneOf_span m d R normals G x) dirG.
+have generic_sample t : 0 <= t <= 1 -> t \notin events ->
+    Generic d.+1 (segment_point z u t).
+  move=> t01 not_event; have /andP [t0 t1] := t01.
+  case: (eqVneq t 0) => [->|tn0]; first by rewrite segment_point0.
+  case: (eqVneq t 1) => [->|tn1]; first by rewrite segment_point1.
+  have interior_t : 0 < t < 1 by rewrite !lt_neqAle [0 == t]eq_sym tn0 tn1 t0 t1.
+  move: not_event; rewrite times interior_t /= -(non_generic_ridge_event d0 asc dimK (thin t t01)).
+  move=> /negP no_hit G GK low; apply/negP=> xG; apply: no_hit.
+  by apply/exists_inP; exists G => //; rewrite low xG.
+apply: (sweep_crossings (events := events)).
+- by move=> t; rewrite times => /andP [].
+- move=> l h c l0 lc ch h1 lo ho one.
+  have lh := lt_trans lc ch.
+  apply: (local_step l h c).
+  + apply: generic_sample lo; by rewrite l0 (le_trans (ltW lh) h1).
+  + apply: generic_sample ho; by rewrite h1 (le_trans l0 (ltW lh)).
+  + apply: thin; by rewrite (le_trans l0 (ltW lc)) (le_trans (ltW ch) h1).
+  + by rewrite lc ch.
+  + move=> t /andP [lt th] G ridgeG tG.
+    apply: one; last by rewrite lt th.
+    rewrite times (le_lt_trans l0 lt) (lt_le_trans th h1) /=.
+    by apply/exists_inP; exists G.
+  + exact: l0.
+  + exact: h1.
+Qed.
+
+End SweepConeCrossings.
+
+Section ParityAlongSegment.
+
+Local Open Scope ring_scope.
+Local Set Implicit Arguments.
+Local Unset Strict Implicit.
+Local Unset Printing Implicit Defensive.
+
+Context {m d : nat} {R : realFieldType} (normals : 'I_m -> 'cV[R]_d).
+Variable K : simplicialComplex [finType of 'I_m].
+Local Notation C := (coneOf m d R normals).
+Local Notation S F := (span (face_generators normals F)).
+Local Notation Generic := (isKGeneric m d R normals K).
+Local Notation covered := (covering_facets normals K).
+
+Lemma parity_along_generic_segment (asc : isAsc K) (dimK : dim K = d)
+    (d0 : (0 < d)%N) (nz : normalsAreNonZero m d R normals)
+    (even_inc : ridgesHaveEvenIncidence m K) (pointed : conesArePointed m d R normals K)
+    (z u : 'cV[R]_d) :
+  Generic d.+1 z -> Generic d.+1 u ->
+  (forall t, 0 <= t <= 1 -> Generic d (segment_point z u t)) ->
+  (forall G, G \in K -> (\dim (S G) < d)%N -> u - z \notin S G) ->
+  odd #|covered z| = odd #|covered u|.
+Proof.
+move=> gz gu thin dir; pose p := segment_point z u.
+pose P t := odd #|covered (p t)|.
+suffices eq01 : P 0 = P 1 by move: eq01; rewrite /P /p segment_point0 segment_point1.
+apply: (@sweep_cone_crossings m d R normals K asc dimK d0 z u P gz gu thin dir).
+move=> l h t gl gh gt /andP [lt th] only l0 h1.
+have lth : l < t < h by rewrite lt th.
+case: (boolP [exists G in ridgesOf K, p t \in C G]) => [hit | no_hit].
+- exact: (covering_at_one_crossing asc dimK d0 nz even_inc pointed dir gl gh gt lth only).2.
+- have same : covered (p l) = covered (p h).
+    apply: (@covering_between_parameters m d R normals K asc dimK z u l h l0
+              (lt_trans lt th) h1 gl gh thin dir).
+    move=> s sh G ridgeG; apply/negP=> sG.
+    move/negP: no_hit; apply; apply/exists_inP; exists G => //.
+    by rewrite -(only s sh G ridgeG sG).
+  by rewrite /P same.
+Qed.
+
+End ParityAlongSegment.
 
 End OddCoveringProof.
 
@@ -1871,15 +2145,31 @@ Local Notation conesArePointed := (conesArePointed m d R normals K).
 Local Notation existsSpecialPoint := (existsSpecialPoint m d R normals K).
 Local Notation conesCoverSpace := (conesCoverSpace m d R normals K).
 
+(* The odd-covering theorem as stated in the paper. *)
+Theorem odd_covering_generic :
+  ridgesHaveEvenIncidence -> conesArePointed -> existsSpecialPoint ->
+  forall u, isKGeneric m d R normals K d.+1 u ->
+    odd #|[set F in facetsOf K | u \in coneOf m d R normals F]|.
+Proof.
+move=> even_inc pointed [z0 [gz0 odd_z0]] u gu.
+case: (posnP d) => [dz | d0].
+- have uz : u = z0.
+    apply/matrixP=> i j; exfalso.
+    have dp := leq_ltn_trans (leq0n _) (ltn_ord i).
+    by rewrite dz in dp.
+  by rewrite uz.
+- have [z [gz same dir thin]] := OddCoveringProof.generic_segment_to Hasc Hdim gz0 gu.
+  have parity := OddCoveringProof.parity_along_generic_segment Hasc Hdim d0
+                   Hnormals even_inc pointed gz gu thin dir.
+  by move: parity; rewrite /OddCoveringProof.covering_facets same odd_z0 => <-.
+Qed.
+
 Theorem odd_covering_theorem :
   ridgesHaveEvenIncidence -> conesArePointed -> existsSpecialPoint -> conesCoverSpace.
 Proof.
-move: Hdim Hnormals; case: d normals => [|n] ns dimK nz even_inc pointed.
-- exact: OddCoveringProof.odd_covering_zero_dim.
-- apply: OddCoveringProof.cover_by_generic_segments.
-  + exact: OddCoveringProof.generic_facet_cell Hasc dimK.
-  + move=> z u; exact: (@OddCoveringProof.segment_covering_parity m n.+1 R
-                         ns K Hasc dimK nz even_inc pointed z u (ltn0Sn n)).
+move=> even_inc pointed special.
+apply: OddCoveringProof.cover_of_odd_generic.
+exact: odd_covering_generic even_inc pointed special.
 Qed.
 
 End OddCoveringConclusion.
