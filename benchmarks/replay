@@ -47,8 +47,8 @@ STANDARD = QUICK + ["birkhoff6", "cross9", "cube(19|20|21)", "dual_cyclic_d1[4-6
                     "hypersimplex(18|19|20)", "permutahedron8"]
 FULL = STANDARD + ["cross10", "cube22", "dual_cyclic_d1[78]_n.*", "hypersimplex21", "permutahedron9"]
 
-PROOFS = """From Cert Require Import CertificateCorrectness Refinement.
-Print Assumptions certificate_correctness.
+PROOFS = """From Cert Require Import CertificationCorrectness Refinement.
+Print Assumptions certification_correctness.
 Print Assumptions eccentricity_correct.
 """
 

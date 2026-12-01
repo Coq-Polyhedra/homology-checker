@@ -12,9 +12,9 @@ repository `lrs-postprocess`.
 
 ## Layout
 
-- `src/HighLevelCertificate.v`, `src/CertificateCorrectness.v`,
-  `src/CoveringCriterion.v`, `src/VertexCriterion.v`,
-  `src/OddCoveringTheorem.v`: the proof-oriented side, with the conditions
+- `src/HighLevelCertificate.v`, `src/CertificationCorrectness.v`,
+  `src/NormalFanCovering.v`,
+  `src/OddCoveringCriterion.v`: the proof-oriented side, with the conditions
   of the certification method and their correctness proofs down to the
   odd covering theorem.
 - `src/LowLevelChecker.v`, `src/CertificateSchema.v`, `src/BigArray.v`:
@@ -92,22 +92,23 @@ into place on success.
 Every stage writes what it measured to `BASE-<stage>-timings.json`: the
 wall-clock time and the peak memory of the process, measured in Python, plus
 the wall-clock phase timings reported by the tool itself (certificate
-construction and encoding for `cert`, loading and the three checks for
-`check`, loading, decoding and the three checks for `rocq`, from Rocq's
+construction and encoding for `cert`, loading and both checks for
+`check`, loading, decoding and both checks for `rocq`, from Rocq's
 `Time`). The tool's raw output is kept in `BASE-<stage>.log`. `report` builds
 a tab-separated table from these records, one row per instance with blank
 cells for stages that have not run, and writes it to standard output or to
 `-o FILE`. Its columns are the lrs and certificate-generation wall times, the
 three generation phases, and for each of the two checkers its loading time
-(plus decoding for Rocq), the cumulative check times T1-T5 (vertex
-containment), T1-T6 (plus vertex equality) and T1-T7 (plus graph equality),
+(plus decoding for Rocq), the vertex equality time (T1-T6), the cumulative time
+through graph equality (T1-T7),
 the verdict, and, for the instances with a distance certificate, the
 certified eccentricity of its source vertex with its time (`ecc`, `ecc_s`).
 With `--relative` every time but the lrs one is divided by the instance's
 lrs time. The `rocq` stage instantiates `src/CheckCert.v.in` with the
 certificate path and runs it through `coqtop -batch`. Each Rocq check
-decodes the certificate itself, so the decoding time is included in each of
-the three check times and is also reported on its own.
+decodes the certificate itself, so T1-T6 includes one decode and T1-T7
+includes two. The report also reads older records that timed T1-T5 and T6
+separately. Their cumulative Rocq times include one additional decode.
 
 ```bash
 cd benchmarks
@@ -192,9 +193,8 @@ two `report` tables described above, the first in seconds and the second in
 multiples of the lrs time. The per-stage records and logs are under
 `results/data`.
 
-Each cumulative time is a self-contained evaluation that redoes the
-certificate decoding and the earlier checks, so the Rocq runs take longer
-than the single evaluation reported in the paper. Absolute times depend on
+The Rocq log also reports a full check that decodes the certificate once
+and runs the vertex and graph checks together. Absolute times depend on
 the machine. The claims of the paper are about the ratios to lrs, measured
 on the same machine in the same run.
 

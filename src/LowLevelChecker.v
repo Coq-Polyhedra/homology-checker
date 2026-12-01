@@ -808,7 +808,7 @@ Definition max_distance (dc : DistanceCertificate) :=
 
 End ConditionChecking.
 
-Module VtxContainment.
+Module VtxEquality.
 
 Definition well_formedness_check (cert : Certificate) :=
   (areInequalitiesWellFormed cert)
@@ -817,7 +817,8 @@ Definition well_formedness_check (cert : Certificate) :=
   && (areFacetsWellFormed cert)
   && (isRootWellFormed cert)
   && (areActiveSetsUnique cert)
-  && (areFacetsUnique cert).
+  && (areFacetsUnique cert)
+  && (areFlagsWellFormed cert).
 
 Definition root_check (cert : Certificate) :=
      (sepVectors_check cert)    (* T4 *)
@@ -829,15 +830,8 @@ Definition check_certificate (cert : Certificate) :=
   && (feasibility_check cert) (* T1 *)
   && (mapping_check cert)     (* T2 *)
   && (graph_check cert)       (* T3 *)
-  && (root_check cert).       (* T4 + T5 *) 
-
-End VtxContainment.
-
-Module VtxEquality.
-
-Definition check_certificate (cert : Certificate) :=
-     (areFlagsWellFormed cert)
-  && (flag_check cert).        (* T6 *)
+  && (root_check cert)        (* T4 + T5 *)
+  && (flag_check cert).       (* T6 *)
 
 End VtxEquality.
 

@@ -1,13 +1,12 @@
 (* -------------------------------------------------------------------------- *)
 (* Refinement: linking the executable checker (LowLevelChecker) to the        *)
-(* abstract specification (HighLevelCertificate / CertificateCorrectness).    *)
+(* abstract specification (HighLevelCertificate / CertificationCorrectness).    *)
 (*                                                                            *)
 (* Built on the generic bridges of RefinementBridges.v; this file interprets  *)
 (* a low-level certificate as a high-level one ([interp_cert]) and proves     *)
-(* that every check of [VtxContainment.check_certificate] implies its         *)
-(* high-level counterpart, up to [vertex_containment] at the end; the         *)
-(* [GraphEquality] checks are discharged separately, into the geometric-graph *)
-(* conditions of the spec ([graph_equality_correct]).                         *)
+(* [vertex_equality]: the checked points are exactly the polytope's vertices. *)
+(* The graph and distance checks refine the corresponding conditions of the   *)
+(* high-level specification separately.                                       *)
 (* -------------------------------------------------------------------------- *)
 
 From Coq Require Import Uint63 PArray ZArith Lia.
@@ -15,12 +14,12 @@ From Bignums Require Import BigZ BigN.
 From mathcomp Require Import finmap all_ssreflect all_algebra.
 From Polyhedra Require Import inner_product vector_order hpolyhedron.
 From PolyhedraHirsch Require Import high_graph.
-From Cert Require LowLevelChecker HighLevelCertificate CertificateCorrectness.
+From Cert Require LowLevelChecker HighLevelCertificate CertificationCorrectness.
 From Cert Require Import RefinementBridges GraphDistance.
 
 Module L := LowLevelChecker.
 Module H := HighLevelCertificate.
-Module CC := CertificateCorrectness.
+Module CC := CertificationCorrectness.
 Import HPolyhedron.
 
 Import GRing.Theory Num.Theory Order.Theory.
@@ -41,8 +40,8 @@ Unset Printing Implicit Defensive.
 (* The checker's well-formedness bundle, destructured once                    *)
 (* -------------------------------------------------------------------------- *)
 
-(* The shape of the &&-trees of [LowLevelChecker] is known here and in the
-   five selector lemmas only; everything else goes through named fields. *)
+(* The shape of the &&-trees of [LowLevelChecker] is known here by the
+   selector lemmas below; everything else goes through named fields. *)
 Record wf_data (c : L.Certificate) : Prop := WfData {
   wf_ineq  : L.areInequalitiesWellFormed c;
   wf_pts   : L.arePointsWellFormed c;
@@ -56,27 +55,28 @@ Record wf_data (c : L.Certificate) : Prop := WfData {
   wf_sn    : L.areSepNormalSetsWellFormed c;
   wf_sep   : L.areSepIndicesWellFormed c;
   wf_asu   : L.areActiveSetsUnique c;
-  wf_fu    : L.areFacetsUnique c }.
+  wf_fu    : L.areFacetsUnique c;
+  wf_flags : L.areFlagsWellFormed c }.
 
-Lemma wfP (c : L.Certificate) : L.VtxContainment.well_formedness_check c -> wf_data c.
+Lemma wfP (c : L.Certificate) : L.VtxEquality.well_formedness_check c -> wf_data c.
 Proof.
-rewrite /L.VtxContainment.well_formedness_check /L.areVerticesWellFormed /L.areFacetsWellFormed
+rewrite /L.VtxEquality.well_formedness_check /L.areVerticesWellFormed /L.areFacetsWellFormed
         /L.isRootWellFormed.
-move=> /andP[/andP[/andP[/andP[/andP[/andP[hineq /andP[hpts hact]] hg] /andP[hdesc hmapwf]]
-  /andP[/andP[/andP[/andP[hri hp] hv] hsn] hidx]] hasu] hfu].
+move=> /andP[/andP[/andP[/andP[/andP[/andP[/andP[hineq /andP[hpts hact]] hg] /andP[hdesc hmapwf]]
+  /andP[/andP[/andP[/andP[hri hp] hv] hsn] hidx]] hasu] hfu] hflags].
 by split.
 Qed.
 
-Lemma rootP (c : L.Certificate) : L.VtxContainment.root_check c ->
+Lemma rootP (c : L.Certificate) : L.VtxEquality.root_check c ->
   [/\ L.sepVectors_check c, L.sepNormalSets_check c & L.sepIndices_check c].
-Proof. by rewrite /L.VtxContainment.root_check => /andP[/andP[h1 h2] h3]. Qed.
+Proof. by rewrite /L.VtxEquality.root_check => /andP[/andP[h1 h2] h3]. Qed.
 
-Lemma certP (c : L.Certificate) : L.VtxContainment.check_certificate c ->
-  [/\ L.VtxContainment.well_formedness_check c, L.feasibility_check c, L.mapping_check c,
-      L.graph_check c & L.VtxContainment.root_check c].
+Lemma certP (c : L.Certificate) : L.VtxEquality.check_certificate c ->
+  [/\ wf_data c, L.feasibility_check c, L.mapping_check c,
+      L.graph_check c & L.VtxEquality.root_check c /\ L.flag_check c].
 Proof.
-rewrite /L.VtxContainment.check_certificate.
-by move=> /andP[/andP[/andP[/andP[hwf h1] h2] h3] hr]; split.
+rewrite /L.VtxEquality.check_certificate.
+by move=> /andP[/andP[/andP[/andP[/andP[/wfP hwf h1] h2] h3] hr] hf]; split=> //.
 Qed.
 
 Lemma geqP (c : L.Certificate) : L.GraphEquality.check_certificate c ->
@@ -86,12 +86,6 @@ Lemma geqP (c : L.Certificate) : L.GraphEquality.check_certificate c ->
 Proof.
 rewrite /L.GraphEquality.check_certificate /L.GraphEquality.well_formedness_check.
 by move=> /andP[/andP[/andP[/andP[hg hsrc] htgt] himg] hpair].
-Qed.
-
-Lemma veqP (c : L.Certificate) : L.VtxEquality.check_certificate c ->
-  L.areFlagsWellFormed c /\ L.flag_check c.
-Proof.
-by rewrite /L.VtxEquality.check_certificate => /andP[hfw hchk].
 Qed.
 
 (* -------------------------------------------------------------------------- *)
@@ -134,9 +128,9 @@ rewrite /L.areInequalitiesWellFormed; cbv zeta.
 by move=> /andP[/andP[_ /(for_all_composeP _ _ hlen)/(_ i)/hasLengthP h] _].
 Qed.
 
-Lemma checked_dimension_pos (hm : (0 < m)%N) : L.VtxContainment.check_certificate c -> (0 < d)%N.
+Lemma checked_dimension_pos (hm : (0 < m)%N) : L.VtxEquality.check_certificate c -> (0 < d)%N.
 Proof.
-move=> /certP[/wfP hwf _ _ _ _].
+move=> /certP[hwf _ _ _ _].
 have hineq := wf_ineq hwf; pose i : 'I_m := Ordinal hm.
 have n := normal_len hineq i; have mlen := ineqs_len hineq.
 move: hineq; rewrite /L.areInequalitiesWellFormed; cbv zeta.
@@ -193,7 +187,7 @@ rewrite in_hpolyE /lev; apply: (iffP forallP) => h i; move: (h i);
   by rewrite -row_vdot row_hpoly_of vdotNl hpoly_of_bE ler_opp2.
 Qed.
 
-(* The remaining hypothesis of [CC.certificate_correctness]: nonzero normals. *)
+(* The remaining hypothesis of [CC.certification_correctness]: nonzero normals. *)
 Lemma normal_of_neq0 (hineq : L.areInequalitiesWellFormed c) (i : 'I_m) :
   @H.normalVector d R hpoly_of i <> 0.
 Proof.
@@ -1113,7 +1107,7 @@ exact: (@sepNormalSetsP hsn hsets j i iS).
 Qed.
 
 (* -------------------------------------------------------------------------- *)
-(* High-level well-formedness (CertificateCorrectness.well_formedness_check)  *)
+(* High-level well-formedness (CertificationCorrectness.well_formedness_check)  *)
 (* -------------------------------------------------------------------------- *)
 
 Lemma facetsAreDSimplices_correct (hm : (0 < m)%N) : L.areDescriptionsWellFormed c ->
@@ -1308,19 +1302,16 @@ split.
 Qed.
 
 (* -------------------------------------------------------------------------- *)
-(* Assembly: the VtxEquality checker                                          *)
+(* The flag conditions of the vertex equality certificate                     *)
 (* -------------------------------------------------------------------------- *)
 
-(* The two flag well-formedness conditions and the flag criterion follow from
-   the vertex-containment and vertex-equality checks, which also ensure
-   that each active set used by a flag is nonempty. *)
-Theorem vtx_equality_correct (hm : (0 < m)%N) (hnv : (0 < nv)%N) :
-  L.VtxContainment.check_certificate c -> L.VtxEquality.check_certificate c ->
+Lemma flag_conditions_correct (hm : (0 < m)%N) (hnv : (0 < nv)%N) :
+  wf_data c -> L.feasibility_check c -> L.flag_check c ->
   [/\ @H.flagIndicesAreInActiveSets d R (interp_cert hm),
       @H.flagVerticesArePoints d R (interp_cert hm) &
       @H.flag_check d R (interp_cert hm)].
 Proof.
-move=> /certP[/wfP hwf hfeas _ _ _] /veqP[hfw hchk].
+move=> hwf hfeas hchk; have hfw := wf_flags hwf.
 have hact0 : forall v : 'I_nv, (0 < alen (L.activeSet (vertex_of v)))%N :=
   fun v => active_nonempty v hfw.
 split.
@@ -1599,16 +1590,14 @@ Qed.
 (* Assembly: the GraphEquality checker                                        *)
 (* -------------------------------------------------------------------------- *)
 
-(* The three geometric-graph conditions follow from the two checker bundles;
-   the image condition is taken with the premise [v <> w]
-   ([geomGraphIsImageOfGraph_ne]). *)
+(* The graph image condition applies to distinct points. *)
 Theorem graph_equality_correct (hm : (0 < m)%N) (hnv : (0 < nv)%N) (hnf : (0 < nf)%N) :
-  L.VtxContainment.check_certificate c -> L.GraphEquality.check_certificate c ->
+  wf_data c -> L.feasibility_check c -> L.graph_check c -> L.GraphEquality.check_certificate c ->
   [/\ @H.geomGraphVerticesArePoints d R (interp_cert hm),
       geomGraphIsImageOfGraph_ne hm &
       @H.geom_edge_difference_pairwise_check d R (interp_cert hm)].
 Proof.
-move=> /certP[/wfP hwf hfeas _ hgraph _] /geqP[[hg hsrc htgt] [himg hpair]].
+move=> hwf hfeas hgraph /geqP[[hg hsrc htgt] [himg hpair]].
 move: hgraph; rewrite /L.graph_check; cbv zeta => /andP[hreg _].
 split.
 - exact: (geomGraphVerticesArePoints_correct hm).
@@ -1804,14 +1793,14 @@ Arguments distance_parent_correct : clear implicits.
 (* The value returned by the checker is the eccentricity of the source in
    the geometric graph. *)
 Theorem diameter_correct (hm : (0 < m)%N) (hnv : (0 < nv)%N) (D : int) :
-  L.VtxContainment.check_certificate c -> L.isGeomGraphWellFormed c ->
+  wf_data c -> L.feasibility_check c -> L.isGeomGraphWellFormed c ->
   L.Diameter.eccentricity c dc = Some D ->
   [/\ @H.distance_source_check d R (interp_cert hm) interp_dist,
       @H.distance_edge_check d R (interp_cert hm) interp_dist,
       @H.distance_parent_check d R (interp_cert hm) interp_dist
     & @H.eccentricity_check d R (interp_cert hm) interp_dist (nat_of_int D)].
 Proof.
-move=> /certP[/wfP hwf hfeas _ _ _] hg.
+move=> hwf hfeas hg.
 rewrite /L.Diameter.eccentricity; case E: (L.Diameter.check_certificate c dc) => // [] [<-].
 have [hdw hsrc hedge hpar] := distP E.
 split.
@@ -1833,48 +1822,31 @@ Qed.
 End Distance.
 
 (* -------------------------------------------------------------------------- *)
-(* Assembling the vertex-containment checker                                  *)
+(* The executable vertex check implies the full high-level check.             *)
 (* -------------------------------------------------------------------------- *)
 
-(* Assemble the root checks for a positive-dimensional certificate. *)
-Theorem vtx_containment_correct (hm : (0 < m)%N) (hnv : (0 < nv)%N) (hnf : (0 < nf)%N) :
-  L.VtxContainment.check_certificate c ->
-  [/\ @H.feasibility_check d R (interp_cert hm),
-      @H.mapping_check d R (interp_cert hm),
-      @H.graph_check d R (interp_cert hm),
-      @H.inversibility_check d R (interp_cert hm) &
-      @H.separability_check d R (interp_cert hm)].
+Theorem vtx_equality_check_correct (hm : (0 < m)%N) (hnv : (0 < nv)%N) (hnf : (0 < nf)%N) :
+  L.VtxEquality.check_certificate c -> @CC.check_certificate d R (interp_cert hm).
 Proof.
-move=> /certP[/wfP hwf hfeas hmap hgraph /rootP[hv hs hi]].
+move=> /certP[hwf hfeas hmap hgraph [/rootP[hv hs hi] hflag]].
+have [hindices hvertices hflags] := flag_conditions_correct hm hnv hwf hfeas hflag.
 split.
-- exact: feasibility_check_correct hm (wf_ineq hwf) (wf_pts hwf) (wf_act hwf) hfeas.
-- exact: mapping_check_correct hm hnv (wf_map hwf) hmap.
-- exact: graph_check_correct hm (wf_graph hwf) (wf_desc hwf) (wf_fu hwf) hgraph.
-- exact: inversibility_check_correct hm hnf (wf_ineq hwf) (wf_desc hwf) (wf_ri hwf)
-    (wf_perm hwf) (wf_sv hwf) hv.
-- exact: separability_check_correct hm hnv hnf (wf_ineq hwf) (wf_pts hwf) (wf_act hwf)
-    (wf_desc hwf) (wf_map hwf) (wf_ri hwf) (wf_perm hwf) (wf_sv hwf)
-    (wf_sn hwf) (wf_sep hwf) (wf_asu hwf) hfeas hs hi.
-Qed.
-
-Theorem well_formedness_check_correct (hm : (0 < m)%N) (hnv : (0 < nv)%N) (hnf : (0 < nf)%N) :
-  L.VtxContainment.well_formedness_check c ->
-  @CC.well_formedness_check_completeness d R (interp_cert hm).
-Proof.
-move=> /wfP hwf; split; first exact: facetsAreDSimplices_correct hm (wf_desc hwf).
-split; first exact: mappingHasImageInPoints_correct hm hnv (wf_map hwf).
-split; first exact: graphVerticesAreFacets_correct.
-split; first exact: graphIsUndirected_correct hm (wf_graph hwf).
-exact: specialSimplexInSpecialCone_correct hm hnf (wf_ri hwf) (wf_desc hwf)
-         (wf_perm hwf) (wf_fu hwf).
-Qed.
-
-Theorem check_certificate_correct (hm : (0 < m)%N) (hnv : (0 < nv)%N) (hnf : (0 < nf)%N) :
-  L.VtxContainment.check_certificate c -> @CC.check_certificate_completeness d R (interp_cert hm).
-Proof.
-move=> hchk; have [h1 h2 h3 h4 h5] := vtx_containment_correct hm hnv hnf hchk.
-have [hwf _ _ _ _] := certP hchk.
-by split; [exact: well_formedness_check_correct hm hnv hnf hwf | ].
+- split; first exact: facetsAreDSimplices_correct hm (wf_desc hwf).
+  split; first exact: mappingHasImageInPoints_correct hm hnv (wf_map hwf).
+  split; first exact: graphVerticesAreFacets_correct.
+  split; first exact: graphIsUndirected_correct hm (wf_graph hwf).
+  split; last by split.
+  exact: specialSimplexInSpecialCone_correct hm hnf (wf_ri hwf) (wf_desc hwf)
+           (wf_perm hwf) (wf_fu hwf).
+- split; first exact: feasibility_check_correct hm (wf_ineq hwf) (wf_pts hwf) (wf_act hwf) hfeas.
+  split; first exact: mapping_check_correct hm hnv (wf_map hwf) hmap.
+  split; first exact: graph_check_correct hm (wf_graph hwf) (wf_desc hwf) (wf_fu hwf) hgraph.
+  split; first exact: inversibility_check_correct hm hnf (wf_ineq hwf) (wf_desc hwf) (wf_ri hwf)
+                        (wf_perm hwf) (wf_sv hwf) hv.
+  split; last exact: hflags.
+  exact: separability_check_correct hm hnv hnf (wf_ineq hwf) (wf_pts hwf) (wf_act hwf)
+           (wf_desc hwf) (wf_map hwf) (wf_ri hwf) (wf_perm hwf) (wf_sv hwf)
+           (wf_sn hwf) (wf_sep hwf) (wf_asu hwf) hfeas hs hi.
 Qed.
 
 End Interp.
@@ -1900,41 +1872,27 @@ Local Notation nf := (balen (L.facets c)).
 (* Each checker implies the high-level check of its certificate               *)
 (* -------------------------------------------------------------------------- *)
 
-Corollary vtx_containment_check_correct (hm : (0 < m)%N) (hnv : (0 < nv)%N)
-    (hnf : (0 < nf)%N) (hd : (0 < d)%N) :
-  L.VtxContainment.check_certificate c ->
-  @CC.check_certificate_completeness d R (interp_cert R hd hm).
-Proof. exact: check_certificate_correct hd hm hnv hnf. Qed.
-
-Corollary vtx_equality_check_correct (hm : (0 < m)%N) (hnv : (0 < nv)%N)
-    (hnf : (0 < nf)%N) (hd : (0 < d)%N) :
-  L.VtxContainment.check_certificate c -> L.VtxEquality.check_certificate c ->
-  @CC.check_certificate d R (interp_cert R hd hm).
-Proof.
-move=> hvc hve.
-have [[h1 [h2 [h3 [h4 h5]]]] [hfeas [hmap [hgraph [hinv hsep]]]]] :=
-  check_certificate_correct R hd hm hnv hnf hvc.
-have [hfia hfvp hflag] := vtx_equality_correct R hd hm hnv hvc hve.
-by split; repeat (split; first assumption); assumption.
-Qed.
-
 Corollary graph_equality_check_correct (hm : (0 < m)%N) (hnv : (0 < nv)%N)
     (hnf : (0 < nf)%N) (hd : (0 < d)%N) :
-  L.VtxContainment.check_certificate c -> L.GraphEquality.check_certificate c ->
+  L.VtxEquality.check_certificate c -> L.GraphEquality.check_certificate c ->
   [/\ @H.geomGraphVerticesArePoints d R (interp_cert R hd hm),
       geomGraphIsImageOfGraph_ne R hd hm &
       @H.geom_edge_difference_pairwise_check d R (interp_cert R hd hm)].
-Proof. exact: graph_equality_correct hd hm hnv hnf. Qed.
+Proof.
+move=> /certP[hwf hfeas _ hgraph _].
+exact: graph_equality_correct hd hm hnv hnf hwf hfeas hgraph.
+Qed.
 
 Corollary eccentricity_correct (dc : L.DistanceCertificate)
     (hm : (0 < m)%N) (hnv : (0 < nv)%N) (D : int) :
-  L.VtxContainment.check_certificate c -> L.isGeomGraphWellFormed c ->
+  L.VtxEquality.check_certificate c -> L.isGeomGraphWellFormed c ->
   L.Diameter.eccentricity c dc = Some D ->
   eccentricity_is (geom_graph_of R c) (source_of R c dc) (nat_of_int D).
 Proof.
-move=> hvc hg hecc.
-have hd := checked_dimension_pos hm hvc.
-have [h1 h2 h3 h4] := diameter_correct R hd hm hnv hvc hg hecc.
+move=> hve hg hecc.
+have [hwf hfeas _ _ _] := certP hve.
+have hd := checked_dimension_pos hm hve.
+have [h1 h2 h3 h4] := diameter_correct R hd hm hnv hwf hfeas hg hecc.
 have h := @H.eccentricity_cert d R (interp_cert R hd hm) (interp_dist R c dc)
           (nat_of_int D) (@geom_edges_sym R c hg) h1 h2 h3 h4.
 exact: h.
@@ -1942,35 +1900,16 @@ Qed.
 
 Corollary distance_check_correct (hm : (0 < m)%N) (hnv : (0 < nv)%N)
     (dc : L.DistanceCertificate) (D : int)
-    (hvc : L.VtxContainment.check_certificate c) :
+    (hve : L.VtxEquality.check_certificate c) :
   L.GraphEquality.check_certificate c ->
   L.Diameter.eccentricity c dc = Some D ->
-  @H.distance_check d R (interp_cert R (checked_dimension_pos hm hvc) hm)
+  @H.distance_check d R (interp_cert R (checked_dimension_pos hm hve) hm)
     (interp_dist R c dc) (nat_of_int D).
 Proof.
 move=> /geqP[[hg _ _] _] hecc.
-have [h1 h2 h3 h4] := diameter_correct R (checked_dimension_pos hm hvc) hm hnv hvc hg hecc.
+have [hwf hfeas _ _ _] := certP hve.
+have [h1 h2 h3 h4] := diameter_correct R (checked_dimension_pos hm hve) hm hnv hwf hfeas hg hecc.
 by repeat (split; first assumption); assumption.
-Qed.
-
-(* -------------------------------------------------------------------------- *)
-(* End to end: the certified points contain every vertex of the polytope      *)
-(* -------------------------------------------------------------------------- *)
-
-(* The containment checker certifies coverage under the full-dimension
-   hypothesis of certificate_completeness. The equality checker below
-   derives full dimension from the vertex flags. *)
-Corollary vertex_containment (hm : (0 < m)%N) (hnv : (0 < nv)%N) (hnf : (0 < nf)%N)
-    (hd : (0 < d)%N) :
-  (\pdim '[hpoly_of R c] = d.+1)%PH ->
-  L.VtxContainment.check_certificate c ->
-  (vertex_set '[hpoly_of R c] `<=` points_of R c /\ compact '[hpoly_of R c])%fset.
-Proof.
-move=> hfull hchk.
-have [/wfP hdata _ _ _ _] := certP hchk.
-apply: (@CC.certificate_completeness d R (interp_cert R hd hm) hd
-          (normal_of_neq0 (wf_ineq hdata)) hfull).
-exact: vtx_containment_check_correct hm hnv hnf hd hchk.
 Qed.
 
 (* -------------------------------------------------------------------------- *)
@@ -1979,14 +1918,14 @@ Qed.
 
 Corollary vertex_equality (hm : (0 < m)%N) (hnv : (0 < nv)%N) (hnf : (0 < nf)%N)
     (hd : (0 < d)%N) :
-  L.VtxContainment.check_certificate c -> L.VtxEquality.check_certificate c ->
+  L.VtxEquality.check_certificate c ->
   (vertex_set '[hpoly_of R c] = points_of R c)%fset.
 Proof.
-move=> hvc hve.
-have [/wfP hdata _ _ _ _] := certP hvc.
-apply: (@CC.certificate_correctness d R (interp_cert R hd hm) hd
+move=> hve.
+have [hdata _ _ _ _] := certP hve.
+apply: (@CC.certification_correctness d R (interp_cert R hd hm) hd
           (normal_of_neq0 (wf_ineq hdata))).
-exact: vtx_equality_check_correct hm hnv hnf hd hvc hve.
+exact (@vtx_equality_check_correct R c hd hm hnv hnf hve).
 Qed.
 
 End EndToEnd.

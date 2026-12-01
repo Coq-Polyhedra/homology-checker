@@ -18,15 +18,12 @@ Definition eccentricity_of cert dist :=
   | _, _ => None
   end.
 
-(* The three checks under a single decode: the per-check timings above each
-   pay their own decode, so their sum overcounts it; this is the one-shot
-   figure. *)
+(* Time both checks with a single decode. *)
 Definition check_all cert :=
   match decode cert with
   | Some cert =>
       let c := build_cert cert in
-      (VtxContainment.check_certificate c
-       && VtxEquality.check_certificate c
+      (VtxEquality.check_certificate c
        && GraphEquality.check_certificate c)%bool
   | None => false
   end.
@@ -35,8 +32,7 @@ Definition check_all_with_eccentricity cert dist :=
   match decode cert, Packed.decode distance_certificate_wire_schema dist with
   | Some cert, Some dist =>
       let c := build_cert cert in
-      if (VtxContainment.check_certificate c
-          && VtxEquality.check_certificate c
+      if (VtxEquality.check_certificate c
           && GraphEquality.check_certificate c)%bool
       then Diameter.eccentricity c dist
       else None
@@ -48,9 +44,6 @@ Time LoadDataPacked "@CERT@" As cert.
 
 Ltac2 Eval printf "certificate decoding:".
 Time Eval vm_compute in match decode cert with Some _ => true | None => false end.
-
-Ltac2 Eval printf "vertex containment:".
-Time Eval vm_compute in decode_and_apply VtxContainment.check_certificate cert.
 
 Ltac2 Eval printf "vertex equality:".
 Time Eval vm_compute in decode_and_apply VtxEquality.check_certificate cert.

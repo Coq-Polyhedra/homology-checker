@@ -5,9 +5,6 @@ From Coq Require Import ExtrOCamlInt63 ExtrOCamlPArray.
 From Cert Require Import LowLevelChecker.
 
 (** The OCaml loader returns the nested value consumed by [build_cert]. *)
-Definition vertex_containment_check c : bool :=
-  VtxContainment.check_certificate (build_cert c).
-
 Definition vertex_equality_check c : bool :=
   VtxEquality.check_certificate (build_cert c).
 
@@ -111,5 +108,5 @@ Extract Constant NativeBig.z_ltb => "Native_z.lt".
 Extract Constant NativeBig.z_leb => "Native_z.leq".
 
 Extraction "ocaml/extracted_checker.ml"
-  vertex_containment_check vertex_equality_check graph_equality_check
+  vertex_equality_check graph_equality_check
   eccentricity_check.

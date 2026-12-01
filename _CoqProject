@@ -2,13 +2,12 @@
 
 src/BigArray.v
 src/LowLevelChecker.v
-src/OddCoveringTheorem.v
+src/OddCoveringCriterion.v
 src/GraphDistance.v
 src/HighLevelCertificate.v
-src/CoveringCriterion.v
-src/CertificateCorrectness.v
+src/NormalFanCovering.v
+src/CertificationCorrectness.v
 src/RefinementBridges.v
 src/Refinement.v
 src/CertificateSchema.v
 src/ExtractChecker.v
-src/VertexCriterion.v

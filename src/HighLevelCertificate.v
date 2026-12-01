@@ -5,7 +5,7 @@ From PolyhedraHirsch Require Import high_graph.
 From Cert Require Import GraphDistance.
 Import HPolyhedron.
 Open Scope polyh_scope.
-From Cert Require Import OddCoveringTheorem CoveringCriterion.
+From Cert Require Import OddCoveringCriterion NormalFanCovering.
 
 Section Certificate.
 

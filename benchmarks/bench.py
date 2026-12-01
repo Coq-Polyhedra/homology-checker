@@ -17,8 +17,8 @@ Stages, per instance BASE (a BASE.ine file in the data directory):
 Every stage records what it measured in BASE-<stage>-timings.json: the
 wall-clock time and the peak memory of the process, plus the wall-clock
 phase timings the tool itself reports (certificate construction and
-encoding for cert, loading and the three checks for check, and loading,
-decoding and the three checks for rocq). Rerunning a stage replaces its
+encoding for cert, loading and both checks for check, and loading,
+decoding and both checks for rocq). Rerunning a stage replaces its
 record. The tools' raw output is kept in BASE-<stage>.log.
 The report is built from the records alone, one row per instance, and never
 appended to.
@@ -63,24 +63,20 @@ ROCQ_RESULT = re.compile(r"^\s*= (?P<verdict>true|false|None|Some (?:0x[0-9a-f]+
 
 # Report columns: (header, stage, phases summed). A single phase is the tool's
 # own timing of that phase. None is the wall time of the whole process. The
-# cumulative columns T1-T5, T1-T6 and T1-T7 are the conditions checked by the
-# three entry points, vertex containment, vertex equality and graph equality,
-# taken in sequence.
-CHECKS = ["vertex containment", "vertex equality", "graph equality"]
+# vertex check covers T1-T6, and the graph check adds T7.
+CHECKS = ["vertex equality", "graph equality"]
 REPORT_COLUMNS = [
     ("cert", "cert", [None]),
     ("cert_build", "cert", ["Create certificate in memory"]),
     ("cert_write", "cert", ["Generate and write binary certificate"]),
     ("load", "check", ["certificate loading"]),
-    ("T1-T5", "check", CHECKS[:1]),
-    ("T1-T6", "check", CHECKS[:2]),
-    ("T1-T7", "check", CHECKS[:3]),
+    ("T1-T6", "check", CHECKS[:1]),
+    ("T1-T7", "check", CHECKS),
     ("ecc", "check", [ECCENTRICITY]),
     ("rocq_load", "rocq", ["certificate loading"]),
     ("rocq_decode", "rocq", ["certificate decoding"]),
-    ("rocq_T1-T5", "rocq", CHECKS[:1]),
-    ("rocq_T1-T6", "rocq", CHECKS[:2]),
-    ("rocq_T1-T7", "rocq", CHECKS[:3]),
+    ("rocq_T1-T6", "rocq", CHECKS[:1]),
+    ("rocq_T1-T7", "rocq", CHECKS),
     ("rocq_ecc", "rocq", [ECCENTRICITY]),
 ]
 
@@ -466,10 +462,12 @@ def report(cfg, bases, out, relative):
                 value = None
             elif phases == [None]:
                 value = record["wall_s"]
-            elif any(p in record["phases"] for p in phases):
-                value = sum(record["phases"].get(p, 0.0) for p in phases)
             else:
-                value = None
+                timings = record["phases"]
+                if "vertex equality" in phases and "vertex containment" in timings:
+                    # Older records timed T1-T5 and T6 separately.
+                    phases = ["vertex containment", *phases]
+                value = sum(timings[p] for p in phases) if all(p in timings for p in phases) else None
             if relative and value is not None:
                 value = value / lrs_s if lrs_s else None
             row.append(value)

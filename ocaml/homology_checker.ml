@@ -14,10 +14,6 @@ let run filename distances =
   let certificate = Loader.load filename in
   let loaded = Unix.gettimeofday () in
   Printf.eprintf "%-24s %.6f s\n%!" "certificate loading" (loaded -. started);
-  let containment =
-    timed_check "vertex containment"
-      Extracted_checker.vertex_containment_check certificate
-  in
   let equality =
     timed_check "vertex equality"
       Extracted_checker.vertex_equality_check certificate
@@ -42,7 +38,7 @@ let run filename distances =
            | None -> "none");
         result <> None
   in
-  let accepted = containment && equality && graph && eccentricity in
+  let accepted = equality && graph && eccentricity in
   if accepted then 0 else 1
 
 let () =
