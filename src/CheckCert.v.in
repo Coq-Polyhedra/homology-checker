@@ -18,8 +18,19 @@ Definition eccentricity_of cert dist :=
   | _, _ => None
   end.
 
-(* Time both checks with a single decode. *)
-Definition check_all cert dist :=
+(* Both checks under a single decode. *)
+Definition check_all cert :=
+  match decode cert with
+  | Some cert =>
+      let c := build_cert cert in
+      (VertexSetCertification.check_certificate c
+       && GraphCertification.check_certificate c)%bool
+  | None => false
+  end.
+
+(* Both checks and the eccentricity of the source vertex, under a single
+   decode. *)
+Definition check_all_with_eccentricity cert dist :=
   match decode cert, Packed.decode distance_certificate_wire_schema dist with
   | Some cert, Some dist =>
       let c := build_cert cert in
@@ -36,10 +47,15 @@ Time LoadDataPacked "@CERT@" As cert.
 Ltac2 Eval printf "vertex set certification:".
 Time Eval vm_compute in decode_and_apply VertexSetCertification.check_certificate cert.
 
+Ltac2 Eval printf "vertex set + graph certification:".
+Time Eval vm_compute in check_all cert.
+
+(* BEGIN DISTANCES *)
 Ltac2 Eval printf "distance certificate loading:".
 Time LoadDataPacked "@DIST@" As dist.
 
-Ltac2 Eval printf "vertex set + graph certification:".
-Time Eval vm_compute in check_all cert.
+Ltac2 Eval printf "vertex set + graph certification + eccentricity:".
+Time Eval vm_compute in check_all_with_eccentricity cert dist.
+(* END DISTANCES *)
 
 End Benchmark.

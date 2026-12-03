@@ -93,22 +93,26 @@ Every stage writes what it measured to `BASE-<stage>-timings.json`: the
 wall-clock time and the peak memory of the process, measured in Python, plus
 the wall-clock phase timings reported by the tool itself (certificate
 construction and encoding for `cert`, loading and both checks for
-`check`, loading, decoding and both checks for `rocq`, from Rocq's
-`Time`). The tool's raw output is kept in `BASE-<stage>.log`. `report` builds
+`check`, loading, the vertex set check and the full check for `rocq`, from
+Rocq's `Time`). The tool's raw output is kept in `BASE-<stage>.log`. `report` builds
 a tab-separated table from these records, one row per instance with blank
 cells for stages that have not run, and writes it to standard output or to
 `-o FILE`. Its columns are the lrs and certificate-generation wall times, the
-three generation phases, and for each of the two checkers its loading time
-(plus decoding for Rocq), the vertex set certification time (T1-T6), the cumulative time
+three generation phases, and for each of the two checkers its loading time,
+the vertex set certification time (T1-T6), the cumulative time
 through graph certification (T1-T7),
 the verdict, and, for the instances with a distance certificate, the
 certified eccentricity of its source vertex with its time (`ecc`, `ecc_s`).
 With `--relative` every time but the lrs one is divided by the instance's
 lrs time. The `rocq` stage instantiates `src/CheckCert.v.in` with the
-certificate path and runs it through `coqtop -batch`. Each Rocq check
-decodes the certificate itself, so T1-T6 includes one decode and T1-T7
-includes two. The report also reads older records that timed T1-T5 and T6
-separately. Their cumulative Rocq times include one additional decode.
+certificate path and runs it through `coqtop -batch`. Each Rocq time is a
+single `vm_compute` evaluation that decodes the certificate once: T1-T6 runs
+the vertex set check alone, and T1-T7 runs both checks. For the instances
+with a distance certificate, a last evaluation runs both checks and computes
+the eccentricity, so `rocq_ecc_s` is the time of that whole evaluation and
+not of the eccentricity alone. The report also reads older records: the
+extracted checker's that timed T1-T5 and T6 separately, and Rocq's "full
+check" and "full refutation" evaluations.
 
 ```bash
 cd benchmarks
@@ -193,10 +197,8 @@ two `report` tables described above, the first in seconds and the second in
 multiples of the lrs time. The per-stage records and logs are under
 `results/data`.
 
-The Rocq log also reports a full check that decodes the certificate once
-and runs the vertex and graph checks together. Absolute times depend on
-the machine. The claims of the paper are about the ratios to lrs, measured
-on the same machine in the same run.
+Absolute times depend on the machine. The claims of the paper are about
+the ratios to lrs, measured on the same machine in the same run.
 
 ## License
 

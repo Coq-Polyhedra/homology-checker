@@ -17,9 +17,9 @@ Stages, per instance BASE (a BASE.ine file in the data directory):
 Every stage records what it measured in BASE-<stage>-timings.json: the
 wall-clock time and the peak memory of the process, plus the wall-clock
 phase timings the tool itself reports (certificate construction and
-encoding for cert, loading and both checks for check, and loading,
-decoding and both checks for rocq). Rerunning a stage replaces its
-record. The tools' raw output is kept in BASE-<stage>.log.
+encoding for cert, loading and both checks for check, and loading, the
+vertex set check and the full check for rocq). Rerunning a stage replaces
+its record. The tools' raw output is kept in BASE-<stage>.log.
 The report is built from the records alone, one row per instance, and never
 appended to.
 
@@ -58,7 +58,7 @@ ECCENTRICITY = "eccentricity"
 # Rocq's `Time` output, "Finished transaction in <wall> secs (<user>u,<sys>s) ...".
 ROCQ_TIME = re.compile(r"^Finished transaction in (?P<secs>[0-9]+\.?[0-9]*) secs")
 # The template's labels, printed before each timed command, and its `Eval` results.
-ROCQ_LABEL = re.compile(r"^(?P<label>[a-z ]+):$")
+ROCQ_LABEL = re.compile(r"^(?P<label>[a-z +]+):$")
 ROCQ_RESULT = re.compile(r"^\s*= (?P<verdict>true|false|None|Some (?:0x[0-9a-f]+|[0-9]+))")
 
 # Report columns: (header, stage, phases summed). A single phase is the tool's
@@ -69,6 +69,15 @@ LEGACY_CHECK_LABELS = {
     "vertex equality": "vertex set certification",
     "graph equality": "graph certification",
 }
+# The Rocq run times whole evaluations, each decoding the certificate once:
+# the vertex check alone (CHECKS[0]), both checks, and, for the instances
+# with a distance certificate, both checks and the eccentricity of the source.
+ROCQ_FULL = "vertex set + graph certification"
+ROCQ_ECCENTRICITY = "vertex set + graph certification + eccentricity"
+LEGACY_ROCQ_LABELS = {
+    "full check": ROCQ_FULL,
+    "full refutation": ROCQ_ECCENTRICITY,
+}
 REPORT_COLUMNS = [
     ("cert", "cert", [None]),
     ("cert_build", "cert", ["Create certificate in memory"]),
@@ -78,10 +87,9 @@ REPORT_COLUMNS = [
     ("T1-T7", "check", CHECKS),
     ("ecc", "check", [ECCENTRICITY]),
     ("rocq_load", "rocq", ["certificate loading"]),
-    ("rocq_decode", "rocq", ["certificate decoding"]),
     ("rocq_T1-T6", "rocq", CHECKS[:1]),
-    ("rocq_T1-T7", "rocq", CHECKS),
-    ("rocq_ecc", "rocq", [ECCENTRICITY]),
+    ("rocq_T1-T7", "rocq", [ROCQ_FULL]),
+    ("rocq_ecc", "rocq", [ROCQ_ECCENTRICITY]),
 ]
 
 
@@ -395,12 +403,12 @@ def stage_rocq(cfg, base):
         timed_out = not watchdog.is_alive()
         watchdog.cancel()
     script.unlink(missing_ok=True)
-    accepted = (status == 0 and all(verdicts.get(c) == "true" for c in CHECKS)
-                and (dist is None or verdicts.get(ECCENTRICITY, "none") != "none"))
+    accepted = (status == 0 and all(verdicts.get(c) == "true" for c in (CHECKS[0], ROCQ_FULL))
+                and (dist is None or verdicts.get(ROCQ_ECCENTRICITY, "none") != "none"))
     write_record(cfg, base, "rocq", t, phases=phases, verdicts=verdicts, status=status,
                  accepted=accepted, timed_out=timed_out)
-    total = sum(phases.get(c, 0.0) for c in CHECKS)
-    say(f"    rocq checks total {with_ratio(total, lrs_s)} [{'accepted' if accepted else 'REJECTED'}]")
+    say(f"    rocq full check {with_ratio(phases.get(ROCQ_FULL, 0.0), lrs_s)}"
+        f" [{'accepted' if accepted else 'REJECTED'}]")
     say(summary("rocq", t))
     if timed_out:
         raise StageFailed(f"coqtop killed after {cfg.rocq_timeout} s")
@@ -461,10 +469,12 @@ def report(cfg, bases, out, relative):
             continue
         for stage in ("check", "rocq"):
             if records[stage] is not None:
-                timings = records[stage]["phases"]
-                for old, current in LEGACY_CHECK_LABELS.items():
-                    if old in timings:
-                        timings.setdefault(current, timings[old])
+                legacy = LEGACY_CHECK_LABELS | (LEGACY_ROCQ_LABELS if stage == "rocq" else {})
+                for field in ("phases", "verdicts"):
+                    values = records[stage].get(field, {})
+                    for old, current in legacy.items():
+                        if old in values:
+                            values.setdefault(current, values[old])
         lrs_s = records["lrs"]["wall_s"] if records["lrs"] else None
         row = [base, lrs_s]
         for name, stage, phases in REPORT_COLUMNS:
@@ -486,7 +496,7 @@ def report(cfg, bases, out, relative):
                 row.append(None if record is None else
                            "accepted" if record["accepted"] else f"REJECTED(rc={record['status']})")
             if name in ("ecc", "rocq_ecc"):
-                row.append(None if record is None else record.get("verdicts", {}).get(ECCENTRICITY))
+                row.append(None if record is None else record.get("verdicts", {}).get(phases[0]))
         out.write("\t".join("" if v is None else v if isinstance(v, str) else f"{v:.6f}" for v in row) + "\n")
 
 
